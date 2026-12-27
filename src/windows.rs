@@ -1,5 +1,8 @@
 //! Native window services. The subclass only queues work, never re-enters GPUI.
-use crate::config::{self, Launch, Request};
+use crate::{
+    config::{self, Launch, Request},
+    i18n::{self, Key},
+};
 use async_channel::Sender;
 use std::{
     ffi::{OsStr, OsString},
@@ -192,12 +195,12 @@ pub fn acquire(
             std::thread::sleep(std::time::Duration::from_millis(30))
         }
         if ctx.window.is_null() {
-            return Err("The running instance is still starting".into());
+            return Err(i18n::t(Key::ErrInstanceStarting).to_owned());
         }
         let mut pid = 0;
         GetWindowThreadProcessId(ctx.window, &mut pid);
         if matches!(request, Request::Restart(expected) if *expected != pid) {
-            return Err("Another RustyNotes profile owns this window. Restart cancelled.".into());
+            return Err(i18n::t(Key::ErrOtherProfileWindow).to_owned());
         }
         let uninstall = *request == Request::Uninstall;
         let mut restart = matches!(request, Request::Restart(_)).then_some(pid);
@@ -222,13 +225,13 @@ pub fn acquire(
                     let in_progress = GetLastError() == ERROR_ALREADY_EXISTS;
                     let lock = OwnedHandle::from_raw_handle(lock);
                     if in_progress {
-                        return Err("RustyNotes is already restarting. Try again shortly.".into());
+                        return Err(i18n::t(Key::ErrAlreadyRestarting).to_owned());
                     }
                     takeover = Some((process, lock));
                     restart = Some(pid);
                 }
             } else if uninstall {
-                return Err("Could not verify the running installation.".into());
+                return Err(i18n::t(Key::ErrVerifyInstall).to_owned());
             }
         }
         AllowSetForegroundWindow(pid);
@@ -263,7 +266,7 @@ pub fn acquire(
         ) == 0
             || response != 1
         {
-            return Err("The running instance could not accept this command".into());
+            return Err(i18n::t(Key::ErrCommandNotAccepted).to_owned());
         }
         if let Some((process, _lock)) = takeover {
             let timeout = if uninstall { 3500 } else { 10000 };
@@ -272,7 +275,7 @@ pub fn acquire(
                 || GetExitCodeProcess(process.as_raw_handle(), &mut status) == 0
                 || status != 0
             {
-                return Err("RustyNotes could not confirm a clean shutdown. Check the previous window and try again.".into());
+                return Err(i18n::t(Key::ErrConfirmShutdown).to_owned());
             }
             if !uninstall {
                 return Ok(Some(instance));
@@ -321,11 +324,11 @@ fn menu(hwnd: HWND) {
             return;
         }
         for (i, label) in [
-            "Show RustyNotes",
-            "New note",
-            "Search notes",
-            "Settings",
-            "Quit",
+            i18n::t(Key::TrayShow),
+            i18n::t(Key::TrayNewNote),
+            i18n::t(Key::TraySearchNotes),
+            i18n::t(Key::TraySettings),
+            i18n::t(Key::TrayQuit),
         ]
         .iter()
         .enumerate()
@@ -501,14 +504,12 @@ impl Native {
             SendMessageW(hwnd, WM_SETICON, ICON_BIG as usize, large_icon as isize);
             SendMessageW(hwnd, WM_SETICON, ICON_SMALL as usize, small_icon as isize);
             if Shell_NotifyIconW(NIM_ADD, &data) == 0 {
-                error = Some("Tray unavailable. Run RustyNotes again to show it.".into());
+                error = Some(i18n::t(Key::ErrTrayUnavailable).to_owned());
             }
             if !spec.is_empty()
                 && !hotkey(spec).is_some_and(|(m, k)| RegisterHotKey(hwnd, 1, m, k) != 0)
             {
-                error = Some(format!(
-                    "Hotkey {spec} unavailable. Open Preferences (Ctrl+,)."
-                ))
+                error = Some(i18n::fmt(Key::ErrHotkeyUnavailable, &[("spec", spec)]))
             }
         }
         Ok((
@@ -526,9 +527,10 @@ impl Native {
         if spec.is_empty() {
             return Ok(());
         }
-        let (mods, key) = hotkey(spec).ok_or("Invalid shortcut.")?;
+        let (mods, key) =
+            hotkey(spec).ok_or_else(|| i18n::t(Key::ErrInvalidShortcut).to_owned())?;
         if unsafe { RegisterHotKey(self.hwnd, 3 - self.hotkey_id, mods, key) } == 0 {
-            return Err(format!("{spec} is unavailable. Try another shortcut."));
+            return Err(i18n::fmt(Key::ErrShortcutUnavailable, &[("spec", spec)]));
         }
         Ok(())
     }
@@ -545,6 +547,26 @@ impl Native {
 
     pub fn visible(&self) -> bool {
         unsafe { IsWindowVisible(self.hwnd) != 0 && IsIconic(self.hwnd) == 0 }
+    }
+    pub fn minimize(&self) {
+        unsafe {
+            ShowWindow(self.hwnd, SW_MINIMIZE);
+        }
+    }
+    pub fn is_maximized(&self) -> bool {
+        unsafe { IsZoomed(self.hwnd) != 0 }
+    }
+    pub fn toggle_maximize(&self) {
+        unsafe {
+            ShowWindow(
+                self.hwnd,
+                if self.is_maximized() {
+                    SW_RESTORE
+                } else {
+                    SW_MAXIMIZE
+                },
+            );
+        }
     }
     pub fn show(&self, show: bool) {
         unsafe {
@@ -696,6 +718,40 @@ pub fn watch_look(
             }
         })?;
     Ok((LookWatch(stop), rx))
+}
+
+pub fn local_time_string(pt_br: bool) -> String {
+    #[repr(C)]
+    #[derive(Default)]
+    struct SystemTimeWin {
+        year: u16,
+        month: u16,
+        dow: u16,
+        day: u16,
+        hour: u16,
+        minute: u16,
+        second: u16,
+        ms: u16,
+    }
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GetLocalTime(st: *mut SystemTimeWin);
+    }
+    let mut st = SystemTimeWin::default();
+    unsafe {
+        GetLocalTime(&mut st);
+    }
+    if pt_br {
+        format!(
+            "{:02}:{:02} {:02}/{:02}/{:04}",
+            st.hour, st.minute, st.day, st.month, st.year
+        )
+    } else {
+        format!(
+            "{:02}:{:02} {:04}-{:02}-{:02}",
+            st.hour, st.minute, st.year, st.month, st.day
+        )
+    }
 }
 
 pub fn watch_owner(pid: u32) {

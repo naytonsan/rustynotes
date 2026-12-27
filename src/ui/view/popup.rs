@@ -5,36 +5,225 @@ use TableAction::*;
 fn item(cmd: Cmd) -> (&'static str, &'static str, &'static str, &'static str) {
     match cmd {
         Cmd::Heading(n) => (
-            "Basic blocks",
+            i18n::t(Key::PopupSectionBasic),
             "",
-            [
-                "Text",
-                "Heading 1",
-                "Heading 2",
-                "Heading 3",
-                "Heading 4",
-                "Heading 5",
-                "Heading 6",
-            ][n],
+            i18n::t(
+                [
+                    Key::PopupText,
+                    Key::PopupHeading1,
+                    Key::PopupHeading2,
+                    Key::PopupHeading3,
+                    Key::PopupHeading4,
+                    Key::PopupHeading5,
+                    Key::PopupHeading6,
+                ][n],
+            ),
             ["", "#", "##", "###", "####", "#####", "######"][n],
         ),
-        Cmd::Bullet => ("Lists & blocks", "bullet", "Bulleted list", "-"),
-        Cmd::Check => ("Lists & blocks", "checklist", "To-do list", "[ ]"),
-        Cmd::Table => ("Lists & blocks", "table", "Table", ""),
-        Cmd::Code => ("Lists & blocks", "code", "Code block", "```"),
-        Cmd::Link => ("Inline", "link", "Link", ""),
-        Cmd::Bold => ("Inline", "bold", "Bold", "**"),
-        Cmd::Italic => ("Inline", "italic", "Italic", "*"),
-        Cmd::Grid(InsertRow) => ("Table", "add-row", "Insert row below", ""),
-        Cmd::Grid(InsertColumn) => ("Table", "add-col", "Insert column right", ""),
-        Cmd::Grid(HideHeader | ShowHeader) => ("Table", "header-row", "Header row", ""),
-        Cmd::Grid(Promote) => ("Table", "promote", "Make this row the header", ""),
-        Cmd::Grid(Left) => ("Column alignment", "align-left", "Left", ""),
-        Cmd::Grid(Center) => ("Column alignment", "align-center", "Center", ""),
-        Cmd::Grid(Right) => ("Column alignment", "align-right", "Right", ""),
-        Cmd::Grid(DeleteRow) => ("Remove", "trash", "Delete row", ""),
-        Cmd::Grid(DeleteColumn) => ("Remove", "trash", "Delete column", ""),
-        Cmd::Grid(DeleteTable) => ("Remove", "trash", "Delete table", ""),
+        Cmd::Bullet => (
+            i18n::t(Key::PopupSectionLists),
+            "bullet",
+            i18n::t(Key::PopupBulletedList),
+            "-",
+        ),
+        Cmd::NumberedList => (
+            i18n::t(Key::PopupSectionLists),
+            "numbered-list",
+            i18n::t(Key::PopupNumberedList),
+            "1.",
+        ),
+        Cmd::Indent => (
+            i18n::t(Key::PopupSectionLists),
+            "indent",
+            i18n::t(Key::CmdIndent),
+            "",
+        ),
+        Cmd::Outdent => (
+            i18n::t(Key::PopupSectionLists),
+            "outdent",
+            i18n::t(Key::CmdOutdent),
+            "",
+        ),
+        Cmd::Check => (
+            i18n::t(Key::PopupSectionLists),
+            "checklist",
+            i18n::t(Key::PopupTodoList),
+            "[ ]",
+        ),
+        Cmd::Table => (
+            i18n::t(Key::PopupSectionLists),
+            "table",
+            i18n::t(Key::PopupTableItem),
+            "",
+        ),
+        Cmd::Code => (
+            i18n::t(Key::PopupSectionLists),
+            "code",
+            i18n::t(Key::PopupCodeBlock),
+            "```",
+        ),
+        Cmd::Link => (
+            i18n::t(Key::PopupSectionInline),
+            "link",
+            i18n::t(Key::PopupLink),
+            "",
+        ),
+        Cmd::Bold => (
+            i18n::t(Key::PopupSectionInline),
+            "bold",
+            i18n::t(Key::PopupBold),
+            "**",
+        ),
+        Cmd::Italic => (
+            i18n::t(Key::PopupSectionInline),
+            "italic",
+            i18n::t(Key::PopupItalic),
+            "*",
+        ),
+        Cmd::Strike => (
+            i18n::t(Key::PopupSectionInline),
+            "strike",
+            i18n::t(Key::CmdStrike),
+            "~~",
+        ),
+        Cmd::Undo => (
+            i18n::t(Key::PopupSectionEdit),
+            "undo",
+            i18n::t(Key::CmdUndo),
+            "Ctrl+Z",
+        ),
+        Cmd::Cut => (
+            i18n::t(Key::PopupSectionEdit),
+            "cut",
+            i18n::t(Key::CmdCut),
+            "Ctrl+X",
+        ),
+        Cmd::Copy => (
+            i18n::t(Key::PopupSectionEdit),
+            "copy",
+            i18n::t(Key::CmdCopy),
+            "Ctrl+C",
+        ),
+        Cmd::Paste => (
+            i18n::t(Key::PopupSectionEdit),
+            "paste",
+            i18n::t(Key::CmdPaste),
+            "Ctrl+V",
+        ),
+        Cmd::DeleteSelection => (
+            i18n::t(Key::PopupSectionEdit),
+            "trash",
+            i18n::t(Key::CmdDeleteSelection),
+            "Del",
+        ),
+        Cmd::ClearFormatting => (
+            i18n::t(Key::PopupSectionFormat),
+            "clear-format",
+            i18n::t(Key::CmdClearFormatting),
+            "",
+        ),
+        Cmd::Find => (
+            i18n::t(Key::PopupSectionFind),
+            "search",
+            i18n::t(Key::CmdFind),
+            "",
+        ),
+        Cmd::FindNext => (
+            i18n::t(Key::PopupSectionFind),
+            "search",
+            i18n::t(Key::CmdFindNext),
+            "F3",
+        ),
+        Cmd::FindPrev => (
+            i18n::t(Key::PopupSectionFind),
+            "search",
+            i18n::t(Key::CmdFindPrev),
+            "Shift+F3",
+        ),
+        Cmd::Replace => (
+            i18n::t(Key::PopupSectionFind),
+            "replace",
+            i18n::t(Key::CmdReplace),
+            "",
+        ),
+        Cmd::GoToLine => (
+            i18n::t(Key::PopupSectionFind),
+            "goto",
+            i18n::t(Key::CmdGoToLine),
+            "",
+        ),
+        Cmd::SelectAll => (
+            i18n::t(Key::PopupSectionInsert),
+            "check",
+            i18n::t(Key::CmdSelectAll),
+            "Ctrl+A",
+        ),
+        Cmd::TimeDate => (
+            i18n::t(Key::PopupSectionInsert),
+            "clock",
+            i18n::t(Key::CmdTimeDate),
+            "",
+        ),
+        Cmd::Grid(InsertRow) => (
+            i18n::t(Key::PopupSectionTable),
+            "add-row",
+            i18n::t(Key::PopupInsertRow),
+            "",
+        ),
+        Cmd::Grid(InsertColumn) => (
+            i18n::t(Key::PopupSectionTable),
+            "add-col",
+            i18n::t(Key::PopupInsertColumn),
+            "",
+        ),
+        Cmd::Grid(HideHeader | ShowHeader) => (
+            i18n::t(Key::PopupSectionTable),
+            "header-row",
+            i18n::t(Key::PopupHeaderRow),
+            "",
+        ),
+        Cmd::Grid(Promote) => (
+            i18n::t(Key::PopupSectionTable),
+            "promote",
+            i18n::t(Key::PopupPromoteHeader),
+            "",
+        ),
+        Cmd::Grid(Left) => (
+            i18n::t(Key::PopupSectionAlignment),
+            "align-left",
+            i18n::t(Key::PopupAlignLeft),
+            "",
+        ),
+        Cmd::Grid(Center) => (
+            i18n::t(Key::PopupSectionAlignment),
+            "align-center",
+            i18n::t(Key::PopupAlignCenter),
+            "",
+        ),
+        Cmd::Grid(Right) => (
+            i18n::t(Key::PopupSectionAlignment),
+            "align-right",
+            i18n::t(Key::PopupAlignRight),
+            "",
+        ),
+        Cmd::Grid(DeleteRow) => (
+            i18n::t(Key::PopupSectionRemove),
+            "trash",
+            i18n::t(Key::PopupDeleteRow),
+            "",
+        ),
+        Cmd::Grid(DeleteColumn) => (
+            i18n::t(Key::PopupSectionRemove),
+            "trash",
+            i18n::t(Key::PopupDeleteColumn),
+            "",
+        ),
+        Cmd::Grid(DeleteTable) => (
+            i18n::t(Key::PopupSectionRemove),
+            "trash",
+            i18n::t(Key::PopupDeleteTable),
+            "",
+        ),
         _ => unreachable!("Only contextual commands appear here"),
     }
 }
@@ -84,7 +273,9 @@ impl Notes {
                         .text_color(p.muted)
                         .when(i > 0, |d| d.mt(px(4.)).border_t_1().border_color(p.hover))
                         .child(if self.menu == Menu::Headings {
-                            "Text style"
+                            i18n::t(Key::PopupSectionTextStyle)
+                        } else if self.menu == Menu::Lists {
+                            i18n::t(Key::PopupSectionLists)
                         } else {
                             section
                         }),
@@ -144,7 +335,8 @@ impl Notes {
                         .child(div().size(px(13.)).rounded_full().bg(white())),
                 );
             } else {
-                let key = if syntax.is_empty() || self.menu == Menu::Headings {
+                let key = if syntax.is_empty() || matches!(self.menu, Menu::Headings | Menu::Lists)
+                {
                     cmd.key(&self.settings)
                 } else {
                     syntax
@@ -163,7 +355,7 @@ impl Notes {
                 div()
                     .p(px(9.))
                     .text_color(p.muted)
-                    .child("No matching actions"),
+                    .child(i18n::t(Key::DialogNoMatchingActions)),
             );
         }
         let search = div()

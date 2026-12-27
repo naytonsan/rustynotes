@@ -131,7 +131,7 @@ impl Builder<'_, '_> {
         };
         let placeholder = b.text.is_empty() && !address;
         if placeholder {
-            value = "Start writing…".into();
+            value = i18n::t(Key::PlaceholderStartWriting).to_owned();
         }
         if value.is_empty() {
             value.push(' ');
@@ -289,16 +289,19 @@ impl Builder<'_, '_> {
                         .cursor_pointer()
                         .hover(move |d| d.bg(p.hover))
                         .child(icon("grip").text_color(p.muted))
-                        .tooltip(hint(p, "Table options", ""))
+                        .tooltip(hint(p, i18n::t(Key::HintTableOptions), ""))
                         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                         .on_click(self.cx.listener(|s, _, w, cx| {
                             s.menu_anchor = (w.mouse_position(), px(5.));
                             s.run(Cmd::TableMenu, cx)
                         }));
                     frame = frame.child(handle);
-                    for (column, label) in [(true, "Add column"), (false, "Add row")] {
+                    for (column, id, label) in [
+                        (true, "add-col", i18n::t(Key::HintAddColumn)),
+                        (false, "add-row", i18n::t(Key::HintAddRow)),
+                    ] {
                         let add = div()
-                            .id((label, start))
+                            .id((id, start))
                             .absolute()
                             .flex()
                             .items_center()
@@ -415,7 +418,7 @@ impl Notes {
             .find(|l| (l.label.start..=l.url.end).contains(&head))
             .map(|l| l.url.clone());
         let focused = self.mode == Mode::Write && !self.sidebar_focused && w.is_window_active();
-        let scale = self.look.scale;
+        let scale = self.settings.ui_scale(self.look.scale);
         let mut body = Builder {
             app: self,
             palette: p,
@@ -500,6 +503,14 @@ impl Notes {
             .py(px(12.))
             .cursor_text()
             .child(body)
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(|s, e: &MouseDownEvent, _, cx| {
+                    s.menu_anchor = (e.position, px(0.));
+                    s.open_menu(Menu::Edit);
+                    cx.notify();
+                }),
+            )
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|s, e, w, cx| {

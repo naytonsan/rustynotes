@@ -1,25 +1,29 @@
 use super::*;
 
-pub(super) fn commands() -> impl Iterator<Item = (Cmd, &'static str, &'static str)> {
+pub(super) fn commands() -> impl Iterator<Item = (Cmd, &'static str, Key, &'static str)> {
     COMMANDS
         .iter()
         .copied()
-        .chain([(Cmd::Palette, "Command palette", "Ctrl+K")])
+        .chain([(Cmd::Palette, "Command palette", Key::CmdPalette, "Ctrl+K")])
 }
 
 impl Cmd {
-    fn binding(self) -> (&'static str, &'static str) {
+    fn binding(self) -> (&'static str, Key, &'static str) {
         commands()
-            .find(|&(cmd, _, _)| cmd == self)
-            .map(|(_, label, key)| (label, key))
-            .unwrap_or_default()
+            .find(|&(cmd, _, _, _)| cmd == self)
+            .map(|(_, canonical, label, key)| (canonical, label, key))
+            .unwrap_or(("", Key::CmdPalette, ""))
+    }
+
+    pub(super) fn label(self) -> &'static str {
+        i18n::t(self.binding().1)
     }
 
     pub(super) fn key(self, settings: &Settings) -> &str {
-        let (label, default) = self.binding();
+        let (canonical, _, default) = self.binding();
         settings
             .shortcuts
-            .get(label)
+            .get(canonical)
             .map_or(default, String::as_str)
     }
 }
@@ -62,7 +66,7 @@ pub(super) fn assign(
     target: Option<Cmd>,
     key: Option<String>,
 ) -> Result<(), String> {
-    let default = target.map_or(crate::config::DEFAULT_HOTKEY, |cmd| cmd.binding().1);
+    let default = target.map_or(crate::config::DEFAULT_HOTKEY, |cmd| cmd.binding().2);
     let name = key.as_deref().unwrap_or(default);
     if !name.is_empty() {
         if matches!(
@@ -78,16 +82,19 @@ pub(super) fn assign(
                 | "Shift+F3"
                 | "Alt+F4"
         ) {
-            return Err("Reserved for editing or window controls.".into());
+            return Err(i18n::t(Key::ErrShortcutReserved).to_owned());
         }
         if target.is_some() && same(settings.global_key(), name) {
-            return Err("Already used by the Launcher shortcut.".into());
+            return Err(i18n::t(Key::ErrShortcutLauncherConflict).to_owned());
         }
         if (target.is_some() || settings.hotkey_enabled)
-            && let Some((_, label, _)) =
-                commands().find(|&(cmd, _, _)| Some(cmd) != target && same(cmd.key(settings), name))
+            && let Some((_, _, label, _)) = commands()
+                .find(|&(cmd, _, _, _)| Some(cmd) != target && same(cmd.key(settings), name))
         {
-            return Err(format!("Already used by {label}."));
+            return Err(i18n::fmt(
+                Key::ErrShortcutUsedBy,
+                &[("command", i18n::t(label))],
+            ));
         }
     }
     match target {
@@ -111,7 +118,10 @@ impl Notes {
         } else {
             chord(key, m)?
         };
-        commands().find_map(|(cmd, label, default)| {
+        commands().find_map(|(cmd, canonical, _, default)| {
+            if default.is_empty() {
+                return None;
+            }
             if self.mode != Mode::Write
                 && matches!(
                     cmd,
@@ -119,12 +129,18 @@ impl Notes {
                         | Cmd::Heading(_)
                         | Cmd::Grid(_)
                         | Cmd::Bullet
+                        | Cmd::NumberedList
+                        | Cmd::Indent
+                        | Cmd::Outdent
+                        | Cmd::ClearFormatting
                         | Cmd::Bold
                         | Cmd::Italic
+                        | Cmd::Strike
                         | Cmd::Code
                         | Cmd::Link
                         | Cmd::Table
                         | Cmd::Preview
+                        | Cmd::TimeDate
                 )
             {
                 return None;
@@ -132,7 +148,7 @@ impl Notes {
             let key = self
                 .settings
                 .shortcuts
-                .get(label)
+                .get(canonical)
                 .map_or(default, String::as_str);
             key.eq_ignore_ascii_case(&spec).then_some(cmd)
         })

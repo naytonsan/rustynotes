@@ -8,6 +8,7 @@ use crate::markdown::live::{Document, TableAction};
 use crate::{
     config::{Launch, MarkdownView, Request, Session, Settings, Theme},
     edit::Buffer,
+    i18n::{self, Key},
     restart::Restart,
     search,
     store::{self, Job, Note, Reply},
@@ -27,6 +28,8 @@ enum Menu {
     All,
     Blocks,
     Headings,
+    Lists,
+    Edit,
     Table,
 }
 #[derive(PartialEq, Clone, Copy)]
@@ -34,6 +37,8 @@ enum Mode {
     Convert(Cmd),
     Discard,
     Find,
+    Replace,
+    GoToLine,
     Write,
     Search,
     Palette,
@@ -63,15 +68,35 @@ enum Cmd {
     Check,
     Heading(usize),
     Headings,
+    Lists,
+    NumberedList,
+    Indent,
+    Outdent,
+    ClearFormatting,
     TableMenu,
     Grid(TableAction),
     Bullet,
     Bold,
     Italic,
+    Strike,
     Code,
     Link,
     Table,
     Preview,
+    Replace,
+    GoToLine,
+    TimeDate,
+    Undo,
+    Cut,
+    Copy,
+    Paste,
+    DeleteSelection,
+    FindNext,
+    FindPrev,
+    SelectAll,
+    EditMenu,
+    Minimize,
+    Maximize,
     Settings,
     Folder,
     Reload,
@@ -86,8 +111,10 @@ impl Cmd {
             Cmd::Check => body.checklist(),
             Cmd::Heading(level) => body.heading(level),
             Cmd::Bullet => body.prefix("- "),
+            Cmd::NumberedList => body.numbered_list(),
             Cmd::Bold => body.wrap("**"),
             Cmd::Italic => body.wrap("*"),
+            Cmd::Strike => body.wrap("~~"),
             Cmd::Code => body.wrap("```"),
             Cmd::Link => body.link(),
             Cmd::Table => body.table(),
@@ -95,68 +122,163 @@ impl Cmd {
         }
     }
 }
-const COMMANDS: &[(Cmd, &str, &str)] = &[
-    (Cmd::New, "New note", "Ctrl+N"),
-    (Cmd::NewText, "New text file", "Ctrl+Shift+N"),
-    (Cmd::OpenFile, "Open file…", "Ctrl+O"),
-    (Cmd::Save, "Save", "Ctrl+S"),
-    (Cmd::SaveAs, "Save as…", "Ctrl+Shift+S"),
-    (Cmd::Discard, "Discard draft…", ""),
-    (Cmd::Find, "Find in document", "Ctrl+F"),
-    (Cmd::Close, "Close file", "Ctrl+W"),
-    (Cmd::Search, "Find a note", "Ctrl+P"),
-    (Cmd::Rename, "Rename note", "F2"),
-    (Cmd::Duplicate, "Duplicate to library", "Ctrl+D"),
-    (Cmd::Sidebar, "Toggle sidebar", "Ctrl+\\"),
-    (Cmd::Pin, "Toggle always on top", "Ctrl+Shift+P"),
-    (Cmd::Check, "Toggle checklist", "Ctrl+Enter"),
-    (Cmd::Heading(1), "Heading 1", "Ctrl+1"),
-    (Cmd::Heading(2), "Heading 2", "Ctrl+2"),
-    (Cmd::Heading(3), "Heading 3", "Ctrl+3"),
-    (Cmd::Heading(4), "Heading 4", "Ctrl+4"),
-    (Cmd::Heading(5), "Heading 5", "Ctrl+5"),
-    (Cmd::Heading(6), "Heading 6", "Ctrl+6"),
-    (Cmd::Heading(0), "Paragraph", "Ctrl+0"),
-    (Cmd::Bullet, "Toggle bullet list", "Ctrl+Shift+L"),
-    (Cmd::Bold, "Bold", "Ctrl+B"),
-    (Cmd::Italic, "Italic", "Ctrl+I"),
-    (Cmd::Code, "Code block", "Ctrl+Shift+C"),
-    (Cmd::Link, "Insert link", "Ctrl+L"),
-    (Cmd::Table, "Insert table", "Ctrl+Shift+T"),
-    (Cmd::Grid(TableAction::InsertRow), "Insert row below", ""),
+const COMMANDS: &[(Cmd, &str, Key, &str)] = &[
+    (Cmd::New, "New note", Key::CmdNew, "Ctrl+N"),
+    (
+        Cmd::NewText,
+        "New text file",
+        Key::CmdNewText,
+        "Ctrl+Shift+N",
+    ),
+    (Cmd::OpenFile, "Open file…", Key::CmdOpenFile, "Ctrl+O"),
+    (Cmd::Save, "Save", Key::CmdSave, "Ctrl+S"),
+    (Cmd::SaveAs, "Save as…", Key::CmdSaveAs, "Ctrl+Shift+S"),
+    (Cmd::Discard, "Discard draft…", Key::CmdDiscard, ""),
+    (Cmd::Find, "Find in document", Key::CmdFind, "Ctrl+F"),
+    (Cmd::FindNext, "Find next", Key::CmdFindNext, ""),
+    (Cmd::FindPrev, "Find previous", Key::CmdFindPrev, ""),
+    (Cmd::Replace, "Replace", Key::CmdReplace, "Ctrl+H"),
+    (Cmd::GoToLine, "Go to line", Key::CmdGoToLine, "Ctrl+G"),
+    (Cmd::TimeDate, "Time/Date", Key::CmdTimeDate, "F5"),
+    (Cmd::Undo, "Undo", Key::CmdUndo, ""),
+    (Cmd::Cut, "Cut", Key::CmdCut, ""),
+    (Cmd::Copy, "Copy", Key::CmdCopy, ""),
+    (Cmd::Paste, "Paste", Key::CmdPaste, ""),
+    (Cmd::DeleteSelection, "Delete", Key::CmdDeleteSelection, ""),
+    (Cmd::SelectAll, "Select all", Key::CmdSelectAll, ""),
+    (
+        Cmd::ClearFormatting,
+        "Clear formatting",
+        Key::CmdClearFormatting,
+        "",
+    ),
+    (Cmd::Close, "Close file", Key::CmdClose, "Ctrl+W"),
+    (Cmd::Search, "Find a note", Key::CmdSearch, "Ctrl+P"),
+    (Cmd::Rename, "Rename note", Key::CmdRename, "F2"),
+    (
+        Cmd::Duplicate,
+        "Duplicate to library",
+        Key::CmdDuplicate,
+        "Ctrl+D",
+    ),
+    (Cmd::Sidebar, "Toggle sidebar", Key::CmdSidebar, "Ctrl+\\"),
+    (
+        Cmd::Pin,
+        "Toggle always on top",
+        Key::CmdPin,
+        "Ctrl+Shift+P",
+    ),
+    (Cmd::Check, "Toggle checklist", Key::CmdCheck, "Ctrl+Enter"),
+    (Cmd::Heading(1), "Heading 1", Key::CmdHeading1, "Ctrl+1"),
+    (Cmd::Heading(2), "Heading 2", Key::CmdHeading2, "Ctrl+2"),
+    (Cmd::Heading(3), "Heading 3", Key::CmdHeading3, "Ctrl+3"),
+    (Cmd::Heading(4), "Heading 4", Key::CmdHeading4, "Ctrl+4"),
+    (Cmd::Heading(5), "Heading 5", Key::CmdHeading5, "Ctrl+5"),
+    (Cmd::Heading(6), "Heading 6", Key::CmdHeading6, "Ctrl+6"),
+    (Cmd::Heading(0), "Paragraph", Key::CmdHeading0, "Ctrl+0"),
+    (
+        Cmd::Bullet,
+        "Toggle bullet list",
+        Key::CmdBullet,
+        "Ctrl+Shift+L",
+    ),
+    (
+        Cmd::NumberedList,
+        "Toggle numbered list",
+        Key::CmdNumberedList,
+        "Ctrl+Shift+O",
+    ),
+    (Cmd::Indent, "Increase indent", Key::CmdIndent, ""),
+    (Cmd::Outdent, "Decrease indent", Key::CmdOutdent, ""),
+    (Cmd::Bold, "Bold", Key::CmdBold, "Ctrl+B"),
+    (Cmd::Italic, "Italic", Key::CmdItalic, "Ctrl+I"),
+    (Cmd::Strike, "Strikethrough", Key::CmdStrike, "Ctrl+Shift+X"),
+    (Cmd::Code, "Code block", Key::CmdCode, "Ctrl+Shift+C"),
+    (Cmd::Link, "Insert link", Key::CmdLink, "Ctrl+L"),
+    (Cmd::Table, "Insert table", Key::CmdTable, "Ctrl+Shift+T"),
+    (
+        Cmd::Grid(TableAction::InsertRow),
+        "Insert row below",
+        Key::CmdGridInsertRow,
+        "",
+    ),
     (
         Cmd::Grid(TableAction::InsertColumn),
         "Insert column to the right",
+        Key::CmdGridInsertColumn,
         "",
     ),
     (
         Cmd::Grid(TableAction::HideHeader),
         "Remove header formatting",
+        Key::CmdGridHideHeader,
         "",
     ),
     (
         Cmd::Grid(TableAction::ShowHeader),
         "Use first row as header",
+        Key::CmdGridShowHeader,
         "",
     ),
     (
         Cmd::Grid(TableAction::Promote),
         "Use selected row as header",
+        Key::CmdGridPromote,
         "",
     ),
-    (Cmd::Grid(TableAction::Left), "Align column left", ""),
-    (Cmd::Grid(TableAction::Center), "Center column", ""),
-    (Cmd::Grid(TableAction::Right), "Align column right", ""),
-    (Cmd::Grid(TableAction::DeleteRow), "Delete row", ""),
-    (Cmd::Grid(TableAction::DeleteColumn), "Delete column", ""),
-    (Cmd::Grid(TableAction::DeleteTable), "Delete table", ""),
-    (Cmd::Preview, "Toggle Markdown preview", "Ctrl+Shift+M"),
-    (Cmd::Settings, "Preferences", "Ctrl+,"),
-    (Cmd::Folder, "Open notes folder", ""),
-    (Cmd::Reload, "Reload notes from disk", "Ctrl+R"),
-    (Cmd::Delete, "Delete note", "Ctrl+Shift+D"),
-    (Cmd::Hide, "Hide window", "Esc"),
-    (Cmd::Quit, "Quit RustyNotes", "Ctrl+Q"),
+    (
+        Cmd::Grid(TableAction::Left),
+        "Align column left",
+        Key::CmdGridLeft,
+        "",
+    ),
+    (
+        Cmd::Grid(TableAction::Center),
+        "Center column",
+        Key::CmdGridCenter,
+        "",
+    ),
+    (
+        Cmd::Grid(TableAction::Right),
+        "Align column right",
+        Key::CmdGridRight,
+        "",
+    ),
+    (
+        Cmd::Grid(TableAction::DeleteRow),
+        "Delete row",
+        Key::CmdGridDeleteRow,
+        "",
+    ),
+    (
+        Cmd::Grid(TableAction::DeleteColumn),
+        "Delete column",
+        Key::CmdGridDeleteColumn,
+        "",
+    ),
+    (
+        Cmd::Grid(TableAction::DeleteTable),
+        "Delete table",
+        Key::CmdGridDeleteTable,
+        "",
+    ),
+    (
+        Cmd::Preview,
+        "Toggle Markdown preview",
+        Key::CmdPreview,
+        "Ctrl+Shift+M",
+    ),
+    (Cmd::Settings, "Preferences", Key::CmdSettings, "Ctrl+,"),
+    (Cmd::Folder, "Open notes folder", Key::CmdFolder, ""),
+    (
+        Cmd::Reload,
+        "Reload notes from disk",
+        Key::CmdReload,
+        "Ctrl+R",
+    ),
+    (Cmd::Delete, "Delete note", Key::CmdDelete, "Ctrl+Shift+D"),
+    (Cmd::Hide, "Hide window", Key::CmdHide, "Esc"),
+    (Cmd::Quit, "Quit RustyNotes", Key::CmdQuit, "Ctrl+Q"),
 ];
 
 enum Action {
@@ -196,6 +318,7 @@ enum Busy {
 
 pub struct Notes {
     look: crate::look::Look,
+    launch_lang: Option<String>,
     look_watch: Option<Task<()>>,
     glass: Option<appearance::GlassWindow>,
     native: Native,
@@ -216,6 +339,8 @@ pub struct Notes {
     find_query: String,
     body: Buffer,
     field: Buffer,
+    replace_field: Buffer,
+    replace_focus_with: bool,
     mode: Mode,
     menu: Menu,
     menu_anchor: (Point<Pixels>, Pixels),
@@ -279,6 +404,7 @@ impl Notes {
             settings,
             session,
             theme,
+            launch_lang: launch.lang.clone(),
             look,
             look_watch: None,
             glass: None,
@@ -292,6 +418,8 @@ impl Notes {
             find_query: String::new(),
             body: Buffer::default(),
             field: Buffer::default(),
+            replace_field: Buffer::default(),
+            replace_focus_with: false,
             mode: Mode::Write,
             menu: Menu::All,
             menu_anchor: (point(px(18.), px(56.)), px(28.)),
@@ -425,6 +553,15 @@ impl Notes {
         if let Some(pid) = l.owner {
             windows::watch_owner(pid)
         }
+        if l.lang.is_some() {
+            self.launch_lang = l.lang.take();
+            i18n::apply(
+                &self.settings.language,
+                self.look.language.as_deref(),
+                self.launch_lang.as_deref(),
+            );
+            cx.defer(view::refresh_preferences);
+        }
         if let Some(path) = l.look_path {
             self.follow_look(path, w, cx);
         }
@@ -472,8 +609,7 @@ impl Notes {
     }
     fn send(&mut self, j: Job) {
         if self.tx.send(j).is_err() {
-            self.error =
-                Some("Storage worker stopped. Copy your unsaved text before closing.".into());
+            self.error = Some(i18n::t(Key::ErrWorkerStopped).to_owned());
             self.busy = Busy::Ready;
         }
     }
@@ -647,9 +783,7 @@ impl Notes {
                         || (!self.external()
                             && self.notes.iter().any(|n| !n.external && n.draft.is_some()))
                     {
-                        self.error = Some(
-                            "Draft kept. Save it or choose Discard draft before reloading.".into(),
-                        );
+                        self.error = Some(i18n::t(Key::ErrDraftKeptReload).to_owned());
                         continue;
                     }
                     if let Some(n) = self.current().filter(|n| n.external) {
@@ -728,8 +862,7 @@ impl Notes {
                 }
                 Action::Trash => {
                     if self.dirty && self.manual() {
-                        self.error =
-                            Some("Save or discard this draft before deleting the note.".into());
+                        self.error = Some(i18n::t(Key::ErrDeleteSaveOrDiscard).to_owned());
                         continue;
                     }
                     let Some(n) = self.current() else { continue };
@@ -997,6 +1130,7 @@ impl Notes {
         self.mode = m;
         self.field = Buffer::new(value);
         self.field.select(0..value.len());
+        self.replace_focus_with = false;
         self.layout = None;
         self.dragging = false;
         self.cursor = 0;
@@ -1023,25 +1157,49 @@ impl Notes {
                 let mut hits: Vec<_> = COMMANDS
                     .iter()
                     .enumerate()
-                    .filter(|(_, (cmd, _, _))| match self.menu {
+                    .filter(|(_, (cmd, _, _, _))| match self.menu {
                         Menu::All => true,
                         Menu::Headings => matches!(cmd, Cmd::Heading(_)),
+                        Menu::Lists => matches!(
+                            cmd,
+                            Cmd::Bullet | Cmd::NumberedList | Cmd::Indent | Cmd::Outdent
+                        ),
+                        Menu::Edit => matches!(
+                            cmd,
+                            Cmd::Undo
+                                | Cmd::Cut
+                                | Cmd::Copy
+                                | Cmd::Paste
+                                | Cmd::DeleteSelection
+                                | Cmd::ClearFormatting
+                                | Cmd::Find
+                                | Cmd::FindNext
+                                | Cmd::FindPrev
+                                | Cmd::Replace
+                                | Cmd::GoToLine
+                                | Cmd::SelectAll
+                                | Cmd::TimeDate
+                        ),
                         Menu::Table => matches!(cmd, Cmd::Grid(_)),
                         Menu::Blocks => matches!(
                             cmd,
                             Cmd::Heading(_)
                                 | Cmd::Bullet
+                                | Cmd::NumberedList
                                 | Cmd::Check
                                 | Cmd::Bold
                                 | Cmd::Italic
+                                | Cmd::Strike
                                 | Cmd::Code
                                 | Cmd::Link
                                 | Cmd::Table
                         ),
                     })
-                    .filter(|(_, (cmd, _, _))| self.can_run(*cmd))
-                    .filter_map(|(i, (_, label, _))| {
-                        search::score(&label.to_lowercase(), &q).map(|s| (std::cmp::Reverse(s), i))
+                    .filter(|(_, (cmd, _, _, _))| self.can_run(*cmd))
+                    .filter_map(|(i, (_, canonical, label, _))| {
+                        search::score(&i18n::t(*label).to_lowercase(), &q)
+                            .or_else(|| search::score(&canonical.to_lowercase(), &q))
+                            .map(|s| (std::cmp::Reverse(s), i))
                     })
                     .collect();
                 hits.sort_unstable();
@@ -1049,10 +1207,35 @@ impl Notes {
                     hits.sort_by_key(|&(_, i)| match COMMANDS[i].0 {
                         Cmd::Heading(n) => n,
                         Cmd::Bullet => 7,
-                        Cmd::Check => 8,
-                        Cmd::Table => 9,
-                        Cmd::Code => 10,
-                        _ => 11,
+                        Cmd::NumberedList => 8,
+                        Cmd::Check => 9,
+                        Cmd::Table => 10,
+                        Cmd::Code => 11,
+                        Cmd::Strike => 12,
+                        _ => 13,
+                    });
+                } else if self.menu == Menu::Lists && q.is_empty() {
+                    hits.sort_by_key(|&(_, i)| match COMMANDS[i].0 {
+                        Cmd::Bullet => 0,
+                        Cmd::NumberedList => 1,
+                        Cmd::Indent => 2,
+                        _ => 3,
+                    });
+                } else if self.menu == Menu::Edit && q.is_empty() {
+                    hits.sort_by_key(|&(_, i)| match COMMANDS[i].0 {
+                        Cmd::Undo => 0,
+                        Cmd::Cut => 1,
+                        Cmd::Copy => 2,
+                        Cmd::Paste => 3,
+                        Cmd::DeleteSelection => 4,
+                        Cmd::ClearFormatting => 5,
+                        Cmd::Find => 6,
+                        Cmd::FindNext => 7,
+                        Cmd::FindPrev => 8,
+                        Cmd::Replace => 9,
+                        Cmd::GoToLine => 10,
+                        Cmd::SelectAll => 11,
+                        _ => 12,
                     });
                 }
                 hits.into_iter().map(|(_, i)| i).collect()
@@ -1089,6 +1272,100 @@ impl Notes {
                 };
                 self.mode(Mode::Find, &query)
             }
+            Cmd::FindNext => self.find(false),
+            Cmd::FindPrev => self.find(true),
+            Cmd::Replace => {
+                self.edit_view();
+                let selected = &self.body.text[self.body.selection()];
+                let query = if selected.is_empty() || selected.contains('\n') {
+                    self.find_query.clone()
+                } else {
+                    selected.to_owned()
+                };
+                self.replace_field = Buffer::default();
+                self.mode(Mode::Replace, &query);
+            }
+            Cmd::GoToLine => {
+                self.edit_view();
+                let line = self.body.current_line_number().to_string();
+                self.mode(Mode::GoToLine, &line);
+            }
+            Cmd::TimeDate => {
+                if !self.locked() && self.preview.is_none() {
+                    let pt_br = i18n::current_code().eq_ignore_ascii_case("pt-BR");
+                    self.body.insert(&windows::local_time_string(pt_br));
+                    self.changed(cx);
+                    self.reveal = true;
+                }
+            }
+            Cmd::Undo => {
+                if !self.locked() && self.preview.is_none() {
+                    self.body.undo(false);
+                    self.changed(cx);
+                    self.reveal = true;
+                }
+            }
+            Cmd::Cut | Cmd::Copy => {
+                let r = self.body.selection();
+                if !r.is_empty() {
+                    cx.write_to_clipboard(ClipboardItem::new_string(self.body.text[r].into()));
+                    if c == Cmd::Cut && !self.locked() && self.preview.is_none() {
+                        self.body.insert("");
+                        self.changed(cx);
+                        self.reveal = true;
+                    }
+                }
+            }
+            Cmd::Paste => {
+                if !self.locked()
+                    && self.preview.is_none()
+                    && let Some(text) = cx.read_from_clipboard().and_then(|item| item.text())
+                {
+                    self.body.insert(&text);
+                    self.changed(cx);
+                    self.reveal = true;
+                }
+            }
+            Cmd::DeleteSelection => {
+                if !self.locked() && self.preview.is_none() && !self.body.selection().is_empty() {
+                    self.body.insert("");
+                    self.changed(cx);
+                    self.reveal = true;
+                }
+            }
+            Cmd::SelectAll => {
+                if let Some(preview) = &mut self.preview {
+                    preview.select_all();
+                } else {
+                    let len = self.body.text.len();
+                    self.body.select(0..len);
+                }
+            }
+            Cmd::Indent => {
+                if !self.locked() && self.preview.is_none() {
+                    let spaces =
+                        self.markdown() && self.settings.editor_options().indent_with_spaces;
+                    self.body.indent(spaces);
+                    self.changed(cx);
+                    self.reveal = true;
+                }
+            }
+            Cmd::Outdent => {
+                if !self.locked() && self.preview.is_none() {
+                    self.body.outdent();
+                    self.changed(cx);
+                    self.reveal = true;
+                }
+            }
+            Cmd::ClearFormatting => {
+                if !self.locked() && self.preview.is_none() {
+                    self.body.clear_formatting();
+                    self.changed(cx);
+                    self.reveal = true;
+                }
+            }
+            Cmd::Minimize => self.native.minimize(),
+            Cmd::Maximize => self.native.toggle_maximize(),
             Cmd::New => self.queue(Action::Create(String::new()), cx),
             Cmd::Reload => self.queue(Action::Reload, cx),
             Cmd::Search => {
@@ -1099,6 +1376,8 @@ impl Notes {
             }
             Cmd::Palette => self.open_menu(Menu::All),
             Cmd::Headings => self.open_menu(Menu::Headings),
+            Cmd::Lists => self.open_menu(Menu::Lists),
+            Cmd::EditMenu => self.open_menu(Menu::Edit),
             Cmd::TableMenu => self.open_menu(Menu::Table),
             Cmd::Grid(action) => {
                 if !self.locked() {
@@ -1141,7 +1420,7 @@ impl Notes {
                     cx.defer(move |cx| view::pin_preferences(cx, pinned));
                     self.persist()
                 } else {
-                    self.error = Some("Could not change window level".into())
+                    self.error = Some(i18n::t(Key::ErrWindowLevel).to_owned())
                 }
             }
             Cmd::Settings => cx.defer(view::open_preferences),
@@ -1163,8 +1442,10 @@ impl Notes {
             Cmd::Check
             | Cmd::Heading(_)
             | Cmd::Bullet
+            | Cmd::NumberedList
             | Cmd::Bold
             | Cmd::Italic
+            | Cmd::Strike
             | Cmd::Code
             | Cmd::Link
             | Cmd::Table => {
@@ -1211,6 +1492,18 @@ impl Notes {
                 self.pump(cx);
             }
             Mode::Find => self.find(false),
+            Mode::Replace => self.replace_one(cx),
+            Mode::GoToLine => {
+                if let Ok(line) = self.field.text.trim().parse::<usize>()
+                    && line >= 1
+                {
+                    self.mode(Mode::Write, "");
+                    self.body.go_to_line(line);
+                    self.reveal = true;
+                } else {
+                    self.error = Some(i18n::t(Key::ErrInvalidLineNumber).to_owned());
+                }
+            }
             Mode::Rename => {
                 let title = self.field.text.trim().to_owned();
                 if let Err(e) = store::validate(&title) {

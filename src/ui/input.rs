@@ -5,6 +5,8 @@ impl Notes {
     pub(super) fn buffer(&self) -> &Buffer {
         if self.mode == Mode::Write {
             &self.body
+        } else if self.mode == Mode::Replace && self.replace_focus_with {
+            &self.replace_field
         } else {
             &self.field
         }
@@ -12,6 +14,8 @@ impl Notes {
     fn edit(&mut self) -> &mut Buffer {
         if self.mode == Mode::Write {
             &mut self.body
+        } else if self.mode == Mode::Replace && self.replace_focus_with {
+            &mut self.replace_field
         } else {
             &mut self.field
         }
@@ -239,6 +243,16 @@ impl Notes {
             return;
         } else if self.mode == Mode::Find && key == "enter" {
             self.find(m.shift)
+        } else if self.mode == Mode::Replace && key == "tab" {
+            self.replace_focus_with = !self.replace_focus_with;
+            let len = self.buffer().text.len();
+            self.edit().select(0..len);
+        } else if self.mode == Mode::Replace && key == "enter" {
+            if m.shift {
+                self.replace_all(cx);
+            } else {
+                self.replace_one(cx);
+            }
         } else if self.mode != Mode::Write && key == "enter" {
             self.accept(cx)
         } else if matches!(self.mode, Mode::Search | Mode::Palette) && matches!(key, "up" | "down")
@@ -350,8 +364,16 @@ impl Notes {
                     }
                     changed = true
                 }
+                (false, "tab") if self.mode == Mode::Write && m.shift => {
+                    self.body.outdent();
+                    changed = true;
+                }
                 (false, "tab") if self.mode == Mode::Write => {
-                    if self.markdown() && self.settings.editor_options().indent_with_spaces {
+                    if self.body.text[self.body.selection()].contains('\n') {
+                        let spaces =
+                            self.markdown() && self.settings.editor_options().indent_with_spaces;
+                        self.body.indent(spaces);
+                    } else if self.markdown() && self.settings.editor_options().indent_with_spaces {
                         self.edit().insert("    ")
                     } else {
                         self.edit().insert("\t")

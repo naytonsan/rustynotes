@@ -13,6 +13,7 @@ use std::{
 #[derive(Default, PartialEq)]
 pub struct Look {
     pub theme: Option<Theme>,
+    pub language: Option<String>,
     pub accent: Option<u32>,
     pub backdrop: String,
     pub font: Option<String>,
@@ -27,6 +28,7 @@ pub struct Look {
 #[serde(default)]
 struct Published {
     theme: Option<Theme>,
+    language: String,
     font: String,
     accent: String,
     text_percent: Option<u16>,
@@ -103,6 +105,7 @@ impl Look {
         }
         Some(Self {
             theme: Some(theme),
+            language: (!p.language.trim().is_empty()).then_some(p.language),
             accent: rgba(&p.accent).map(|c| c >> 8),
             backdrop: p.material,
             font: (!p.font.trim().is_empty()).then_some(p.font),
@@ -169,11 +172,12 @@ mod tests {
     #[test]
     fn host_palette_keeps_alpha_and_known_fields() {
         let look = Look::parse(
-            r##"{"theme":"dark","material":"glass","font":"Segoe UI","text_percent":112,
+            r##"{"theme":"dark","language":"pt-BR","material":"glass","font":"Segoe UI","text_percent":112,
             "accent":"#29F7FF","colors":{"window":"#20202066","text":"#ffffff","bad":"#123"},
             "glass":{"frost":101,"surface":50},"future":1}"##,
         )
         .unwrap();
+        assert_eq!(look.language.as_deref(), Some("pt-BR"));
         assert_eq!(look.colors["window"], 0x20202066);
         assert_eq!(look.colors["text"], 0xffffffff);
         assert!(!look.colors.contains_key("bad"));

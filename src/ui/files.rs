@@ -107,8 +107,7 @@ impl Notes {
             && !n.scratch
             && self.index_for_path(&n.path.with_extension("md")).is_some()
         {
-            self.error =
-                Some("That Markdown file is already open. Choose a different name first.".into());
+            self.error = Some(i18n::t(Key::ErrAlreadyOpenMd).to_owned());
             cx.notify();
             return;
         }
@@ -162,8 +161,79 @@ impl Notes {
             self.error = None;
             self.reveal = true
         } else {
-            self.error = Some("Text not found".into())
+            self.error = Some(i18n::t(Key::ErrTextNotFound).to_owned())
         }
+    }
+    pub(super) fn replace_one(&mut self, cx: &mut Context<Self>) {
+        if self.locked() {
+            return;
+        }
+        let query = self.field.text.clone();
+        let replacement = self.replace_field.text.clone();
+        if query.is_empty() {
+            return;
+        }
+        self.find_query = query.clone();
+        let sel = self.body.selection();
+        if !sel.is_empty() && self.body.text[sel.clone()].to_lowercase() == query.to_lowercase() {
+            let start = sel.start;
+            let len = replacement.len();
+            self.body.replace(sel, &replacement);
+            self.body.select(start..start + len);
+            self.changed(cx);
+        }
+        if let Some(range) = search::find(&self.body.text, &query, self.body.selection(), false) {
+            self.body.select(range);
+            self.error = None;
+            self.reveal = true;
+        } else {
+            self.error = Some(i18n::t(Key::ErrTextNotFound).to_owned());
+        }
+    }
+    pub(super) fn replace_all(&mut self, cx: &mut Context<Self>) {
+        if self.locked() {
+            return;
+        }
+        let query = self.field.text.clone();
+        let replacement = self.replace_field.text.clone();
+        if query.is_empty() {
+            return;
+        }
+        self.find_query = query.clone();
+        let mut out = String::with_capacity(self.body.text.len());
+        let mut cursor = 0usize;
+        let mut count = 0usize;
+        let q_lower = query.to_lowercase();
+        let q_chars = q_lower.chars().count();
+        while cursor <= self.body.text.len() {
+            let slice = &self.body.text[cursor..];
+            let mut matched = None;
+            for (offset, _) in slice.char_indices() {
+                let candidate: String = slice[offset..].chars().take(q_chars).collect();
+                if candidate.to_lowercase() == q_lower {
+                    matched = Some((offset, candidate.len()));
+                    break;
+                }
+            }
+            let Some((offset, len)) = matched else {
+                out.push_str(slice);
+                break;
+            };
+            out.push_str(&slice[..offset]);
+            out.push_str(&replacement);
+            cursor += offset + len;
+            count += 1;
+        }
+        if count == 0 {
+            self.error = Some(i18n::t(Key::ErrTextNotFound).to_owned());
+            return;
+        }
+        let full = 0..self.body.text.len();
+        self.body.replace(full, &out);
+        self.changed(cx);
+        self.error = None;
+        self.mode(Mode::Write, "");
+        self.reveal = true;
     }
     pub(super) fn manual(&self) -> bool {
         self.external() || !self.settings.autosave
@@ -187,7 +257,7 @@ impl Notes {
             files: true,
             directories: false,
             multiple: true,
-            prompt: Some("Open".into()),
+            prompt: Some(i18n::t(Key::HintOpen).into()),
         });
         cx.spawn(async move |this, cx| {
             let selection = response.await;
@@ -196,7 +266,7 @@ impl Notes {
                     Ok(Ok(Some(paths))) => s.open_paths(&paths, cx),
                     Ok(Ok(None)) => {}
                     Ok(Err(e)) => s.error = Some(e.to_string()),
-                    Err(_) => s.error = Some("The file picker closed unexpectedly.".into()),
+                    Err(_) => s.error = Some(i18n::t(Key::ErrFilePickerClosed).to_owned()),
                 }
                 cx.notify()
             });
@@ -241,7 +311,7 @@ impl Notes {
                     result => {
                         s.pending.clear();
                         if !matches!(result, Ok(Ok(None))) {
-                            s.error = Some("Could not choose a save location.".into())
+                            s.error = Some(i18n::t(Key::ErrChooseSaveLocation).to_owned())
                         }
                         if !s.manual() {
                             s.flush(cx)
@@ -262,7 +332,7 @@ impl Notes {
                 return;
             }
             self.pending.clear();
-            self.error = Some("That file is already open. Choose a different name.".into());
+            self.error = Some(i18n::t(Key::ErrAlreadyOpenDiffName).to_owned());
             return;
         }
         let format = self.current().map_or_else(Format::plain, |n| n.format);
@@ -306,15 +376,25 @@ impl Notes {
                             }
                     })
             }
-            Cmd::Headings | Cmd::Heading(_) | Cmd::Code | Cmd::Check | Cmd::Bullet | Cmd::Table => {
+            Cmd::Headings
+            | Cmd::Lists
+            | Cmd::Heading(_)
+            | Cmd::NumberedList
+            | Cmd::Code
+            | Cmd::Check
+            | Cmd::Bullet
+            | Cmd::Table => {
                 (self.markdown() || self.current().is_none_or(Note::plain_text))
                     && (!self.body.text.contains('|')
                         || !self
                             .document()
                             .intersects_table(&self.body.text, self.body.selection()))
             }
-            Cmd::Link | Cmd::Bold | Cmd::Italic => {
+            Cmd::Link | Cmd::Bold | Cmd::Italic | Cmd::Strike => {
                 self.markdown() || self.current().is_none_or(Note::plain_text)
+            }
+            Cmd::Indent | Cmd::Outdent | Cmd::ClearFormatting | Cmd::TimeDate => {
+                self.preview.is_none() && !self.locked()
             }
             Cmd::Discard => self.manual() && self.dirty && self.busy == Busy::Ready,
             _ => true,

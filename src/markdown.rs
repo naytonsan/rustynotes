@@ -12,6 +12,8 @@ pub enum Kind {
     Heading,
     Strong,
     Emphasis,
+    StrongEmphasis,
+    Strike,
     Marker,
     Code,
     Done,
@@ -60,8 +62,11 @@ pub fn spans(text: &str) -> Vec<Span> {
             let rest = &line[i..];
             let Some((delim, kind)) = [
                 ("`", Kind::Code),
+                ("***", Kind::StrongEmphasis),
+                ("___", Kind::StrongEmphasis),
                 ("**", Kind::Strong),
                 ("__", Kind::Strong),
+                ("~~", Kind::Strike),
                 ("*", Kind::Emphasis),
                 ("_", Kind::Emphasis),
             ]
@@ -96,7 +101,8 @@ pub fn spans(text: &str) -> Vec<Span> {
 
 #[test]
 fn formatting_is_ordered() {
-    let text = "# Héllo\n- [x] done\n**bold** and *italic*\n```rs\n*raw*\n```";
+    let text =
+        "# Héllo\n- [x] done\n**bold** and *italic* and ***both*** and ~~gone~~\n```rs\n*raw*\n```";
     let parts = spans(text);
     for pair in parts.windows(2) {
         assert!(pair[0].0.end <= pair[1].0.start)
@@ -106,6 +112,8 @@ fn formatting_is_ordered() {
         ("done", Kind::Done),
         ("bold", Kind::Strong),
         ("italic", Kind::Emphasis),
+        ("both", Kind::StrongEmphasis),
+        ("gone", Kind::Strike),
         ("*raw*", Kind::Code),
     ] {
         assert!(

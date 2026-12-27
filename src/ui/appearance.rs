@@ -41,7 +41,16 @@ impl Notes {
                         if app.settings.theme == Theme::Auto {
                             app.theme = look.theme.unwrap_or(Theme::System);
                         }
+                        let lang_changed = app.look.language != look.language;
                         app.look = look;
+                        if lang_changed {
+                            i18n::apply(
+                                &app.settings.language,
+                                app.look.language.as_deref(),
+                                app.launch_lang.as_deref(),
+                            );
+                            cx.defer(view::refresh_preferences);
+                        }
                         app.layout = None;
                         app.reveal = true;
                         app.apply_material(w, cx);
