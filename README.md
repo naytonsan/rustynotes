@@ -78,10 +78,8 @@ In Preview, drag to select rendered text or press **Ctrl+A** to select all. **Ct
 | Delete in the sidebar | Move the selected library note to local trash |
 | Ctrl+Shift+D | Confirm moving the note to local trash |
 | Ctrl+1 through Ctrl+6, Ctrl+0 | Choose a heading level or return to paragraph text |
-| Ctrl+Shift+L | Toggle a bullet on the current or selected lines |
-| Ctrl+Shift+O | Toggle a numbered list on the current or selected lines |
-| Ctrl+B, Ctrl+I, Ctrl+Shift+X, Ctrl+Shift+C | Wrap text in bold, italic, strikethrough or a code fence |
-| Ctrl+H, Ctrl+G, F5 | Replace, go to line, insert local time/date |
+| Ctrl+Shift+L | Toggle a bullet on the current line |
+| Ctrl+B, Ctrl+I, Ctrl+Shift+C | Wrap text in bold, italic or a code fence |
 | Ctrl+Shift+M | Toggle the read-only Markdown preview. Esc returns to editing. |
 | Ctrl+L | Insert a link using the selection as its label or web address |
 | Ctrl+Shift+T | Insert a two-column table. Selected lines become rows, split at the first tab. |
@@ -119,7 +117,7 @@ autosave = true
 
 - A relative notes path resolves against the RustyNotes profile. An absolute path such as `'D:\Writing'` selects another directory. Changing this setting does not move your files.
 - The global shortcut accepts Ctrl, Alt, Shift and Win plus a letter, digit, Space or F1–F24. Set `hotkey_enabled = false` to disable it. An unavailable shortcut produces a warning.
-- Set `language = "auto"` (default) to follow RustyFiles, `--lang`, or the Windows display language, with English fallback. Explicit BCP-47 codes such as `"en"` or `"pt-BR"` override detection.
+- Choose a language in **Preferences → General**. With `language = "auto"` (default), RustyNotes checks `look.json` for a language, then `--lang`, then the Windows display language. If none is supported, it uses English. An explicit choice overrides detection.
 - Choose `auto`, `system`, `light`, `dark` or `black`. Auto follows the RustyFiles theme, palette, accent, interface font and text size while you write. Supported materials include Mica, Mica Alt, Acrylic, Solid and HyperGlass. Black is always opaque. Set `mica = false` to disable transparency and HyperGlass.
 - Startup is opt-in. When enabled the program registers its current executable with `--resident` in the current user's Run key. Turning it off removes the entry for this installation immediately.
 - Set `RUSTYNOTES_HOME` to isolate the entire profile for development. This also suppresses startup registration.
@@ -178,14 +176,14 @@ The package script checks the Windows version metadata and PE architecture, then
 
 RustyNotes embeds every `*.json` file in `locales/` at compile time via `build.rs`, keeping the app a single portable executable with zero runtime parsing overhead. Any missing key automatically falls back to `locales/en.json`.
 
-To add a new language:
+To add a new language, follow these steps.
 
 1. Copy `locales/en.json` to `locales/<bcp47>.json` (for example, `locales/es-ES.json`).
 2. Set `"_meta.name"` to the language's native display name (shown in **Preferences → General → Language**).
 3. Translate the remaining values while preserving placeholders such as `{stem}`, `{key}`, `{spec}`, and `{error}`.
 4. Run `cargo test --locked` to validate JSON syntax, keys, and placeholders.
 
-No Rust code changes are needed to register a new language file.
+The build discovers new language files automatically. Keep every catalog complete, including the English fallback.
 
 ## Publishing a release
 

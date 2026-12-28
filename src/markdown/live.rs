@@ -357,10 +357,7 @@ impl Projection {
                 && !r.contains(&head)
                 && head != r.end
                 && (marker.trim().starts_with('#')
-                    || matches!(
-                        marker,
-                        "***" | "___" | "**" | "__" | "~~" | "*" | "_" | "\x60"
-                    ))
+                    || matches!(marker, "**" | "__" | "*" | "_" | "\x60"))
             {
                 let end = if marker.trim().starts_with('#') && text[r.end..].starts_with(' ') {
                     r.end + 1

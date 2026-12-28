@@ -548,26 +548,6 @@ impl Native {
     pub fn visible(&self) -> bool {
         unsafe { IsWindowVisible(self.hwnd) != 0 && IsIconic(self.hwnd) == 0 }
     }
-    pub fn minimize(&self) {
-        unsafe {
-            ShowWindow(self.hwnd, SW_MINIMIZE);
-        }
-    }
-    pub fn is_maximized(&self) -> bool {
-        unsafe { IsZoomed(self.hwnd) != 0 }
-    }
-    pub fn toggle_maximize(&self) {
-        unsafe {
-            ShowWindow(
-                self.hwnd,
-                if self.is_maximized() {
-                    SW_RESTORE
-                } else {
-                    SW_MAXIMIZE
-                },
-            );
-        }
-    }
     pub fn show(&self, show: bool) {
         unsafe {
             ShowWindow(
@@ -718,40 +698,6 @@ pub fn watch_look(
             }
         })?;
     Ok((LookWatch(stop), rx))
-}
-
-pub fn local_time_string(pt_br: bool) -> String {
-    #[repr(C)]
-    #[derive(Default)]
-    struct SystemTimeWin {
-        year: u16,
-        month: u16,
-        dow: u16,
-        day: u16,
-        hour: u16,
-        minute: u16,
-        second: u16,
-        ms: u16,
-    }
-    #[link(name = "kernel32")]
-    unsafe extern "system" {
-        fn GetLocalTime(st: *mut SystemTimeWin);
-    }
-    let mut st = SystemTimeWin::default();
-    unsafe {
-        GetLocalTime(&mut st);
-    }
-    if pt_br {
-        format!(
-            "{:02}:{:02} {:02}/{:02}/{:04}",
-            st.hour, st.minute, st.day, st.month, st.year
-        )
-    } else {
-        format!(
-            "{:02}:{:02} {:04}-{:02}-{:02}",
-            st.hour, st.minute, st.year, st.month, st.day
-        )
-    }
 }
 
 pub fn watch_owner(pid: u32) {

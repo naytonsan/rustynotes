@@ -146,45 +146,9 @@ impl Buffer {
         self.go(c.at + new.len(), false);
         (if redo { &mut self.undo } else { &mut self.redo }).push(c)
     }
-    pub fn star_wrap(&self) -> usize {
-        let r = self.selection();
-        let left = self.text[..r.start]
-            .bytes()
-            .rev()
-            .take_while(|b| *b == b'*')
-            .count();
-        let right = self.text[r.end..]
-            .bytes()
-            .take_while(|b| *b == b'*')
-            .count();
-        left.min(right)
-    }
     pub fn wrap(&mut self, marker: &str) {
         let r = self.selection();
         let p = &self.text[r.clone()];
-        if matches!(marker, "**" | "*") {
-            let stars = self.star_wrap();
-            let active = if marker == "**" {
-                stars >= 2
-            } else {
-                stars % 2 == 1
-            };
-            let len = marker.len();
-            if active {
-                let start = r.start - len;
-                let end = start + p.len();
-                let inner = p.to_owned();
-                self.replace(start..r.end + len, &inner);
-                self.select(start..end);
-                return;
-            }
-            let start = r.start + len;
-            let end = start + p.len();
-            let wrapped = format!("{marker}{p}{marker}");
-            self.replace(r, &wrapped);
-            self.select(start..end);
-            return;
-        }
         let (open, close) = if marker == "```" {
             ("```\n", "\n```")
         } else {
@@ -221,278 +185,35 @@ impl Buffer {
         self.replace(line.start..line.start + old, &prefix);
         self.go(line.start + prefix.len() + offset, false);
     }
-    pub fn selected_lines(&self) -> Range<usize> {
-        let sel = self.selection();
-        let start = self.text[..sel.start].rfind('\n').map_or(0, |i| i + 1);
-        let end_pos = if !sel.is_empty() && self.text[..sel.end].ends_with('\n') {
-            sel.end.saturating_sub(1)
-        } else {
-            sel.end
-        };
-        let end = self.text[end_pos..]
-            .find('\n')
-            .map_or(self.text.len(), |i| end_pos + i);
-        start..end
-    }
     pub fn prefix(&mut self, mark: &str) {
-        let lines = self.selected_lines();
-        if !self.text[lines.clone()].contains('\n') {
-            let start = lines.start;
-            let head = self.head;
-            if self.text[start..].starts_with(mark) {
-                self.replace(start..start + mark.len(), "");
-                self.go(head.saturating_sub(mark.len()).max(start), false);
-            } else {
-                self.replace(start..start, mark);
-                self.go(head + mark.len(), false);
-            }
-            return;
-        }
-        let block = self.text[lines.clone()].to_owned();
-        let all_marked = block
-            .split('\n')
-            .filter(|l| !l.trim().is_empty())
-            .all(|l| l.trim_start_matches([' ', '\t']).starts_with(mark));
-        let mut out = String::with_capacity(block.len() + 32);
-        for (i, line) in block.split('\n').enumerate() {
-            if i > 0 {
-                out.push('\n');
-            }
-            if line.trim().is_empty() {
-                out.push_str(line);
-                continue;
-            }
-            let s = line.trim_start_matches([' ', '\t']);
-            let pad = &line[..line.len() - s.len()];
-            out.push_str(pad);
-            if all_marked {
-                out.push_str(s.strip_prefix(mark).unwrap_or(s));
-            } else if let Some((len, _)) = list_marker(line) {
-                out.push_str(mark);
-                out.push_str(&line[len..]);
-            } else {
-                out.push_str(mark);
-                out.push_str(s);
-            }
-        }
-        let start = lines.start;
-        let len = out.len();
-        self.replace(lines, &out);
-        self.select(start..start + len);
-    }
-    pub fn numbered_list(&mut self) {
-        let lines = self.selected_lines();
-        let block = self.text[lines.clone()].to_owned();
-        let single = !block.contains('\n');
-        let is_numbered = |l: &str| {
-            let s = l.trim_start_matches([' ', '\t']);
-            s.split_once(". ")
-                .is_some_and(|(n, _)| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
-        };
-        let all_numbered = block
-            .split('\n')
-            .filter(|l| single || !l.trim().is_empty())
-            .all(is_numbered);
-        let mut out = String::with_capacity(block.len() + 32);
-        let mut n = 1usize;
-        for (i, line) in block.split('\n').enumerate() {
-            if i > 0 {
-                out.push('\n');
-            }
-            if !single && line.trim().is_empty() {
-                out.push_str(line);
-                continue;
-            }
-            let s = line.trim_start_matches([' ', '\t']);
-            let pad = &line[..line.len() - s.len()];
-            out.push_str(pad);
-            if all_numbered {
-                if let Some((_, rest)) = s.split_once(". ") {
-                    out.push_str(rest);
-                } else {
-                    out.push_str(s);
-                }
-            } else if let Some((len, _)) = list_marker(line) {
-                out.push_str(&format!("{n}. "));
-                out.push_str(&line[len..]);
-                n += 1;
-            } else {
-                out.push_str(&format!("{n}. "));
-                out.push_str(s);
-                n += 1;
-            }
-        }
-        let start = lines.start;
-        let len = out.len();
-        self.replace(lines, &out);
-        if single {
-            self.go(start + len, false);
+        let start = self.line().start;
+        let head = self.head;
+        if self.text[start..].starts_with(mark) {
+            self.replace(start..start + mark.len(), "");
+            self.go(head.saturating_sub(mark.len()).max(start), false);
         } else {
-            self.select(start..start + len);
+            self.replace(start..start, mark);
+            self.go(head + mark.len(), false);
         }
     }
     pub fn checklist(&mut self) {
-        let lines = self.selected_lines();
-        if !self.text[lines.clone()].contains('\n') {
-            let start = lines.start;
-            let s = &self.text[start..];
-            let indent = s.len() - s.trim_start_matches([' ', '\t']).len();
-            let i = start + indent;
-            let t = &s[indent..];
-            let (len, new) = if t.starts_with("- [ ] ") {
-                (6, "- [x] ")
-            } else if t.starts_with("- [x] ") || t.starts_with("- [X] ") {
-                (6, "- [ ] ")
-            } else if t.starts_with("- ") {
-                (2, "- [ ] ")
-            } else {
-                (0, "- [ ] ")
-            };
-            let head = self.head;
-            self.replace(i..i + len, new);
-            self.go((head.max(i + len) - len) + new.len(), false);
-            return;
-        }
-        let block = self.text[lines.clone()].to_owned();
-        let all_unchecked = block
-            .split('\n')
-            .filter(|l| !l.trim().is_empty())
-            .all(|l| l.trim_start_matches([' ', '\t']).starts_with("- [ ] "));
-        let all_checked = block.split('\n').filter(|l| !l.trim().is_empty()).all(|l| {
-            let t = l.trim_start_matches([' ', '\t']);
-            t.starts_with("- [x] ") || t.starts_with("- [X] ")
-        });
-        let mut out = String::with_capacity(block.len() + 32);
-        for (i, line) in block.split('\n').enumerate() {
-            if i > 0 {
-                out.push('\n');
-            }
-            if line.trim().is_empty() {
-                out.push_str(line);
-                continue;
-            }
-            let s = line.trim_start_matches([' ', '\t']);
-            let pad = &line[..line.len() - s.len()];
-            out.push_str(pad);
-            if all_unchecked {
-                out.push_str("- [x] ");
-                out.push_str(&s[6..]);
-            } else if all_checked {
-                out.push_str("- [ ] ");
-                out.push_str(&s[6..]);
-            } else if let Some((len, _)) = list_marker(line) {
-                out.push_str("- [ ] ");
-                out.push_str(&line[len..]);
-            } else {
-                out.push_str("- [ ] ");
-                out.push_str(s);
-            }
-        }
-        let start = lines.start;
-        let len = out.len();
-        self.replace(lines, &out);
-        self.select(start..start + len);
-    }
-    pub fn indent(&mut self, spaces: bool) {
-        let lines = self.selected_lines();
-        let block = self.text[lines.clone()].to_owned();
-        let pad = if spaces { "    " } else { "\t" };
-        let single = !block.contains('\n');
-        let mut out = String::with_capacity(block.len() + 16);
-        for (i, line) in block.split('\n').enumerate() {
-            if i > 0 {
-                out.push('\n');
-            }
-            out.push_str(pad);
-            out.push_str(line);
-        }
-        let start = lines.start;
-        let head = self.head;
-        let len = out.len();
-        self.replace(lines, &out);
-        if single {
-            self.go(head + pad.len(), false);
+        let start = self.line().start;
+        let s = &self.text[start..];
+        let indent = s.len() - s.trim_start_matches([' ', '\t']).len();
+        let i = start + indent;
+        let t = &s[indent..];
+        let (len, new) = if t.starts_with("- [ ] ") {
+            (6, "- [x] ")
+        } else if t.starts_with("- [x] ") || t.starts_with("- [X] ") {
+            (6, "- [ ] ")
+        } else if t.starts_with("- ") {
+            (2, "- [ ] ")
         } else {
-            self.select(start..start + len);
-        }
-    }
-    pub fn outdent(&mut self) {
-        let lines = self.selected_lines();
-        let block = self.text[lines.clone()].to_owned();
-        let single = !block.contains('\n');
-        let mut out = String::with_capacity(block.len());
-        let mut first_removed = 0usize;
-        for (i, line) in block.split('\n').enumerate() {
-            if i > 0 {
-                out.push('\n');
-            }
-            let (rest, removed) = if let Some(r) = line.strip_prefix('\t') {
-                (r, 1)
-            } else {
-                let n = line.bytes().take(4).take_while(|b| *b == b' ').count();
-                (&line[n..], n)
-            };
-            if i == 0 {
-                first_removed = removed;
-            }
-            out.push_str(rest);
-        }
-        if out == block {
-            return;
-        }
-        let start = lines.start;
-        let head = self.head;
-        let len = out.len();
-        self.replace(lines, &out);
-        if single {
-            self.go(head.saturating_sub(first_removed).max(start), false);
-        } else {
-            self.select(start..start + len);
-        }
-    }
-    pub fn clear_formatting(&mut self) {
-        let sel = self.selection();
-        let range = if sel.is_empty() {
-            self.line()
-        } else {
-            sel.clone()
+            (0, "- [ ] ")
         };
-        let raw = self.text[range.clone()].to_owned();
-        let at_line_start = range.start == 0 || self.text[..range.start].ends_with('\n');
-        let cleaned = strip_formatting(&raw, at_line_start);
-        if cleaned == raw {
-            return;
-        }
-        let start = range.start;
-        let len = cleaned.len();
-        self.replace(range, &cleaned);
-        if sel.is_empty() {
-            self.go(start + len, false);
-        } else {
-            self.select(start..start + len);
-        }
-    }
-    pub fn current_line_number(&self) -> usize {
-        self.text[..self.head]
-            .bytes()
-            .filter(|b| *b == b'\n')
-            .count()
-            + 1
-    }
-    pub fn go_to_line(&mut self, line: usize) {
-        let target = line.max(1);
-        let mut current = 1usize;
-        let mut pos = 0usize;
-        for (i, b) in self.text.bytes().enumerate() {
-            if current == target {
-                break;
-            }
-            if b == b'\n' {
-                current += 1;
-                pos = i + 1;
-            }
-        }
-        self.go(pos, false);
+        let head = self.head;
+        self.replace(i..i + len, new);
+        self.go((head.max(i + len) - len) + new.len(), false)
     }
     pub fn enter(&mut self) {
         let line = self.line();
@@ -547,114 +268,9 @@ pub fn list_marker(line: &str) -> Option<(usize, String)> {
     ))
 }
 
-fn strip_formatting(text: &str, first_at_line_start: bool) -> String {
-    let mut out = String::with_capacity(text.len());
-    for (idx, line) in text.split('\n').enumerate() {
-        if idx > 0 {
-            out.push('\n');
-        }
-        let mut s = line;
-        if idx > 0 || first_at_line_start {
-            let trimmed = s.trim_start_matches([' ', '\t']);
-            let pad = &s[..s.len() - trimmed.len()];
-            let hashes = trimmed.bytes().take_while(|b| *b == b'#').count();
-            let stripped = if (1..=6).contains(&hashes) && trimmed[hashes..].starts_with(' ') {
-                &trimmed[hashes + 1..]
-            } else if let Some(rest) = trimmed.strip_prefix("> ") {
-                rest
-            } else if let Some((len, _)) = list_marker(trimmed) {
-                &trimmed[len..]
-            } else {
-                trimmed
-            };
-            out.push_str(pad);
-            s = stripped;
-        }
-        out.push_str(&strip_inline_markers(s));
-    }
-    out
-}
-
-fn strip_inline_markers(line: &str) -> String {
-    let mut out = String::with_capacity(line.len());
-    let mut i = 0;
-    while i < line.len() {
-        let rest = &line[i..];
-        if rest.starts_with('[')
-            && let Some(mid) = rest.find("](")
-            && let Some(end) = rest[mid + 2..].find(')')
-        {
-            out.push_str(&rest[1..mid]);
-            i += mid + 2 + end + 1;
-            continue;
-        }
-        if let Some(delim) = ["***", "___", "**", "__", "~~", "*", "_", "`"]
-            .into_iter()
-            .find(|d| rest.starts_with(d))
-        {
-            let j = delim.len();
-            if let Some(end) = rest[j..].find(delim)
-                && end > 0
-            {
-                out.push_str(&strip_inline_markers(&rest[j..j + end]));
-                i += j + end + j;
-                continue;
-            }
-        }
-        let ch = rest.chars().next().unwrap();
-        out.push(ch);
-        i += ch.len_utf8();
-    }
-    out
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[test]
-    fn bold_italic_and_strikethrough_toggle_cleanly() {
-        let mut b = Buffer::new("hello");
-        b.select(0..5);
-        b.wrap("**");
-        assert_eq!(b.text, "**hello**");
-        assert_eq!(b.star_wrap(), 2);
-        b.wrap("*");
-        assert_eq!(b.text, "***hello***");
-        assert_eq!(b.star_wrap(), 3);
-        b.wrap("**");
-        assert_eq!(b.text, "*hello*");
-        assert_eq!(b.star_wrap(), 1);
-        b.wrap("*");
-        assert_eq!(b.text, "hello");
-        b.wrap("~~");
-        assert_eq!(b.text, "~~hello~~");
-        b.wrap("~~");
-        assert_eq!(b.text, "hello");
-    }
-    #[test]
-    fn multiline_lists_indent_and_clear_formatting() {
-        let mut b = Buffer::new("banana\nmaçã\nuva");
-        b.select(0..b.text.len());
-        b.prefix("- ");
-        assert_eq!(b.text, "- banana\n- maçã\n- uva");
-        b.numbered_list();
-        assert_eq!(b.text, "1. banana\n2. maçã\n3. uva");
-        b.indent(true);
-        assert_eq!(b.text, "    1. banana\n    2. maçã\n    3. uva");
-        b.outdent();
-        assert_eq!(b.text, "1. banana\n2. maçã\n3. uva");
-        b.checklist();
-        assert_eq!(b.text, "- [ ] banana\n- [ ] maçã\n- [ ] uva");
-        b.checklist();
-        assert_eq!(b.text, "- [x] banana\n- [x] maçã\n- [x] uva");
-        b.clear_formatting();
-        assert_eq!(b.text, "banana\nmaçã\nuva");
-        b.go_to_line(2);
-        assert_eq!(b.current_line_number(), 2);
-        assert_eq!(&b.text[b.head..], "maçã\nuva");
-        b.undo(false);
-        assert_eq!(b.text, "- [x] banana\n- [x] maçã\n- [x] uva");
-    }
     #[test]
     fn format_and_unformat() {
         let mut b = Buffer::new("one\né");

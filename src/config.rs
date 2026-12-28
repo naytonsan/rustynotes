@@ -89,8 +89,6 @@ pub struct Settings {
     pub shortcuts: std::collections::BTreeMap<String, String>,
     pub theme: Theme,
     pub language: String,
-    pub font_family: String,
-    pub font_scale: u16,
     pub mica: bool,
     pub startup: bool,
     pub autosave: bool,
@@ -130,23 +128,6 @@ impl Settings {
             ""
         }
     }
-
-    pub fn ui_font(&self, host: Option<&str>) -> String {
-        let custom = self.font_family.trim();
-        if !custom.is_empty() {
-            custom.to_owned()
-        } else {
-            host.unwrap_or("Segoe UI").to_owned()
-        }
-    }
-
-    pub fn ui_scale(&self, host: f32) -> f32 {
-        if self.font_scale == 0 {
-            host
-        } else {
-            self.font_scale.clamp(75, 150) as f32 / 100.
-        }
-    }
 }
 impl Default for Settings {
     fn default() -> Self {
@@ -163,8 +144,6 @@ impl Default for Settings {
             shortcuts: Default::default(),
             theme: Theme::Auto,
             language: "auto".into(),
-            font_family: String::new(),
-            font_scale: 0,
             mica: true,
             startup: false,
             autosave: true,
@@ -253,14 +232,7 @@ fn normalize(home: &Path, mut settings: Settings) -> Result<Settings, String> {
     }
     settings.notes_dir =
         std::path::absolute(home.join(settings.notes_dir)).map_err(|e| e.to_string())?;
-    settings.language = settings.language.trim().to_owned();
-    if settings.language.is_empty() {
-        settings.language = "auto".into();
-    }
-    settings.font_family = settings.font_family.trim().to_owned();
-    if settings.font_scale != 0 {
-        settings.font_scale = settings.font_scale.clamp(75, 150);
-    }
+    settings.language = i18n::preference_code(&settings.language).into();
     settings.default_extension = settings
         .default_extension
         .trim_start_matches('.')
@@ -542,6 +514,7 @@ mod tests {
         let markdown: Settings = toml::from_str("default_extension = 'md'").unwrap();
         assert_eq!(Settings::default().default_extension, "txt");
         assert_eq!(legacy.default_extension, "txt");
+        assert_eq!(legacy.language, "auto");
         assert_eq!(markdown.default_extension, "md");
         assert_eq!(
             crate::store::filename("Plan.md", &legacy.default_extension),
@@ -561,6 +534,7 @@ mod tests {
         .unwrap();
         let (old, _) = load(&home)?;
         let mut new = old.clone();
+        new.language = "pt-BR".into();
         new.theme = Theme::Dark;
         new.default_extension = "md".into();
         new.editor.slash_commands = false;

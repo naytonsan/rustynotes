@@ -418,7 +418,7 @@ impl Notes {
             .find(|l| (l.label.start..=l.url.end).contains(&head))
             .map(|l| l.url.clone());
         let focused = self.mode == Mode::Write && !self.sidebar_focused && w.is_window_active();
-        let scale = self.settings.ui_scale(self.look.scale);
+        let scale = self.look.scale;
         let mut body = Builder {
             app: self,
             palette: p,
@@ -503,14 +503,6 @@ impl Notes {
             .py(px(12.))
             .cursor_text()
             .child(body)
-            .on_mouse_down(
-                MouseButton::Right,
-                cx.listener(|s, e: &MouseDownEvent, _, cx| {
-                    s.menu_anchor = (e.position, px(0.));
-                    s.open_menu(Menu::Edit);
-                    cx.notify();
-                }),
-            )
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|s, e, w, cx| {

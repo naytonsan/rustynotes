@@ -26,24 +26,6 @@ fn item(cmd: Cmd) -> (&'static str, &'static str, &'static str, &'static str) {
             i18n::t(Key::PopupBulletedList),
             "-",
         ),
-        Cmd::NumberedList => (
-            i18n::t(Key::PopupSectionLists),
-            "numbered-list",
-            i18n::t(Key::PopupNumberedList),
-            "1.",
-        ),
-        Cmd::Indent => (
-            i18n::t(Key::PopupSectionLists),
-            "indent",
-            i18n::t(Key::CmdIndent),
-            "",
-        ),
-        Cmd::Outdent => (
-            i18n::t(Key::PopupSectionLists),
-            "outdent",
-            i18n::t(Key::CmdOutdent),
-            "",
-        ),
         Cmd::Check => (
             i18n::t(Key::PopupSectionLists),
             "checklist",
@@ -79,90 +61,6 @@ fn item(cmd: Cmd) -> (&'static str, &'static str, &'static str, &'static str) {
             "italic",
             i18n::t(Key::PopupItalic),
             "*",
-        ),
-        Cmd::Strike => (
-            i18n::t(Key::PopupSectionInline),
-            "strike",
-            i18n::t(Key::CmdStrike),
-            "~~",
-        ),
-        Cmd::Undo => (
-            i18n::t(Key::PopupSectionEdit),
-            "undo",
-            i18n::t(Key::CmdUndo),
-            "Ctrl+Z",
-        ),
-        Cmd::Cut => (
-            i18n::t(Key::PopupSectionEdit),
-            "cut",
-            i18n::t(Key::CmdCut),
-            "Ctrl+X",
-        ),
-        Cmd::Copy => (
-            i18n::t(Key::PopupSectionEdit),
-            "copy",
-            i18n::t(Key::CmdCopy),
-            "Ctrl+C",
-        ),
-        Cmd::Paste => (
-            i18n::t(Key::PopupSectionEdit),
-            "paste",
-            i18n::t(Key::CmdPaste),
-            "Ctrl+V",
-        ),
-        Cmd::DeleteSelection => (
-            i18n::t(Key::PopupSectionEdit),
-            "trash",
-            i18n::t(Key::CmdDeleteSelection),
-            "Del",
-        ),
-        Cmd::ClearFormatting => (
-            i18n::t(Key::PopupSectionFormat),
-            "clear-format",
-            i18n::t(Key::CmdClearFormatting),
-            "",
-        ),
-        Cmd::Find => (
-            i18n::t(Key::PopupSectionFind),
-            "search",
-            i18n::t(Key::CmdFind),
-            "",
-        ),
-        Cmd::FindNext => (
-            i18n::t(Key::PopupSectionFind),
-            "search",
-            i18n::t(Key::CmdFindNext),
-            "F3",
-        ),
-        Cmd::FindPrev => (
-            i18n::t(Key::PopupSectionFind),
-            "search",
-            i18n::t(Key::CmdFindPrev),
-            "Shift+F3",
-        ),
-        Cmd::Replace => (
-            i18n::t(Key::PopupSectionFind),
-            "replace",
-            i18n::t(Key::CmdReplace),
-            "",
-        ),
-        Cmd::GoToLine => (
-            i18n::t(Key::PopupSectionFind),
-            "goto",
-            i18n::t(Key::CmdGoToLine),
-            "",
-        ),
-        Cmd::SelectAll => (
-            i18n::t(Key::PopupSectionInsert),
-            "check",
-            i18n::t(Key::CmdSelectAll),
-            "Ctrl+A",
-        ),
-        Cmd::TimeDate => (
-            i18n::t(Key::PopupSectionInsert),
-            "clock",
-            i18n::t(Key::CmdTimeDate),
-            "",
         ),
         Cmd::Grid(InsertRow) => (
             i18n::t(Key::PopupSectionTable),
@@ -274,8 +172,6 @@ impl Notes {
                         .when(i > 0, |d| d.mt(px(4.)).border_t_1().border_color(p.hover))
                         .child(if self.menu == Menu::Headings {
                             i18n::t(Key::PopupSectionTextStyle)
-                        } else if self.menu == Menu::Lists {
-                            i18n::t(Key::PopupSectionLists)
                         } else {
                             section
                         }),
@@ -335,8 +231,7 @@ impl Notes {
                         .child(div().size(px(13.)).rounded_full().bg(white())),
                 );
             } else {
-                let key = if syntax.is_empty() || matches!(self.menu, Menu::Headings | Menu::Lists)
-                {
+                let key = if syntax.is_empty() || self.menu == Menu::Headings {
                     cmd.key(&self.settings)
                 } else {
                     syntax

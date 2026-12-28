@@ -119,9 +119,6 @@ impl Notes {
             chord(key, m)?
         };
         commands().find_map(|(cmd, canonical, _, default)| {
-            if default.is_empty() {
-                return None;
-            }
             if self.mode != Mode::Write
                 && matches!(
                     cmd,
@@ -129,18 +126,12 @@ impl Notes {
                         | Cmd::Heading(_)
                         | Cmd::Grid(_)
                         | Cmd::Bullet
-                        | Cmd::NumberedList
-                        | Cmd::Indent
-                        | Cmd::Outdent
-                        | Cmd::ClearFormatting
                         | Cmd::Bold
                         | Cmd::Italic
-                        | Cmd::Strike
                         | Cmd::Code
                         | Cmd::Link
                         | Cmd::Table
                         | Cmd::Preview
-                        | Cmd::TimeDate
                 )
             {
                 return None;
@@ -165,6 +156,7 @@ mod tests {
         assert!(assign(&mut settings, Some(Cmd::Save), Some("Shift+Win+N".into())).is_err());
         assign(&mut settings, Some(Cmd::Save), Some("F7".into())).unwrap();
         assert_eq!(Cmd::Save.key(&settings), "F7");
+        assert_eq!(settings.shortcuts["Save"], "F7");
         assign(&mut settings, Some(Cmd::Save), None).unwrap();
         assert_eq!(Cmd::Save.key(&settings), "Ctrl+S");
     }

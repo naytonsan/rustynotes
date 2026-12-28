@@ -1,7 +1,8 @@
+use serde::de::{Error, MapAccess, Visitor};
 use std::{
     collections::BTreeMap,
     env,
-    fmt::Write as _,
+    fmt::{self, Write as _},
     fs,
     path::{Path, PathBuf},
 };
@@ -34,6 +35,11 @@ fn generate_locales() {
             .and_then(|s| s.to_str())
             .expect("valid UTF-8 locale filename")
             .to_owned();
+        assert!(
+            code.split('-')
+                .all(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_alphanumeric())),
+            "invalid locale code: {code:?}"
+        );
         let file = path
             .file_name()
             .and_then(|s| s.to_str())
@@ -61,7 +67,12 @@ fn generate_locales() {
     out.push_str("#[repr(usize)]\n");
     out.push_str("pub enum Key {\n");
     for key in &keys {
-        let _ = writeln!(out, "    {},", variant_name(key));
+        let variant = variant_name(key);
+        assert!(
+            variant.starts_with(|c: char| c.is_ascii_uppercase()),
+            "invalid key {key}"
+        );
+        writeln!(out, "    {variant},").unwrap();
     }
     out.push_str("}\n\n");
     out.push_str("pub struct Locale {\n");
@@ -76,12 +87,15 @@ fn generate_locales() {
             .filter(|s| !s.trim().is_empty())
             .unwrap_or_else(|| panic!("locales/{code}.json must define non-empty _meta.name"));
         out.push_str("    Locale {\n");
-        let _ = writeln!(out, "        code: {code:?},");
-        let _ = writeln!(out, "        name: {name:?},");
+        writeln!(out, "        code: {code:?},").unwrap();
+        writeln!(out, "        name: {name:?},").unwrap();
         out.push_str("        strings: &[\n");
         for key in &keys {
-            let value = map.get(*key).unwrap_or_else(|| &en[*key]);
-            let _ = writeln!(out, "            {value:?},");
+            let value = map
+                .get(*key)
+                .filter(|s| !s.trim().is_empty())
+                .unwrap_or(&en[*key]);
+            writeln!(out, "            {value:?},").unwrap();
         }
         out.push_str("        ],\n");
         out.push_str("    },\n");
@@ -110,146 +124,31 @@ fn variant_name(key: &str) -> String {
     name
 }
 
-struct JsonParser<'a> {
-    input: &'a str,
-    pos: usize,
-}
+// Reject duplicate keys instead of silently overwriting earlier translations.
+struct Translations;
 
-impl<'a> JsonParser<'a> {
-    fn new(input: &'a str) -> Self {
-        Self {
-            input: input.trim_start_matches('\u{feff}'),
-            pos: 0,
-        }
+impl<'de> Visitor<'de> for Translations {
+    type Value = BTreeMap<String, String>;
+
+    fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("a JSON object of translation strings")
     }
 
-    fn rest(&self) -> &'a str {
-        &self.input[self.pos..]
-    }
-
-    fn skip_ws(&mut self) {
-        let trimmed = self.rest().trim_start_matches([' ', '\t', '\r', '\n']);
-        self.pos = self.input.len() - trimmed.len();
-    }
-
-    fn peek(&self) -> Option<char> {
-        self.rest().chars().next()
-    }
-
-    fn next_char(&mut self) -> Option<char> {
-        let ch = self.peek()?;
-        self.pos += ch.len_utf8();
-        Some(ch)
-    }
-
-    fn expect(&mut self, ch: char) -> Result<(), String> {
-        if self.next_char() == Some(ch) {
-            Ok(())
-        } else {
-            Err(format!("expected '{ch}' at byte {}", self.pos))
-        }
-    }
-
-    fn parse_hex4(&mut self) -> Result<u16, String> {
-        let mut val = 0u16;
-        for _ in 0..4 {
-            let ch = self
-                .next_char()
-                .ok_or_else(|| "truncated unicode escape".to_owned())?;
-            let digit = ch
-                .to_digit(16)
-                .ok_or_else(|| format!("invalid hex digit '{ch}'"))?;
-            val = (val << 4) | digit as u16;
-        }
-        Ok(val)
-    }
-
-    fn parse_string(&mut self) -> Result<String, String> {
-        self.expect('"')?;
-        let mut out = String::new();
-        while let Some(ch) = self.next_char() {
-            match ch {
-                '"' => return Ok(out),
-                '\\' => match self.next_char() {
-                    Some('"') => out.push('"'),
-                    Some('\\') => out.push('\\'),
-                    Some('/') => out.push('/'),
-                    Some('b') => out.push('\u{0008}'),
-                    Some('f') => out.push('\u{000c}'),
-                    Some('n') => out.push('\n'),
-                    Some('r') => out.push('\r'),
-                    Some('t') => out.push('\t'),
-                    Some('u') => {
-                        let first = self.parse_hex4()?;
-                        if (0xd800..=0xdbff).contains(&first) {
-                            self.expect('\\')?;
-                            self.expect('u')?;
-                            let second = self.parse_hex4()?;
-                            if !(0xdc00..=0xdfff).contains(&second) {
-                                return Err("invalid low surrogate".to_owned());
-                            }
-                            let cp = 0x10000
-                                + (((first - 0xd800) as u32) << 10)
-                                + (second - 0xdc00) as u32;
-                            out.push(
-                                char::from_u32(cp)
-                                    .ok_or_else(|| "invalid unicode scalar".to_owned())?,
-                            );
-                        } else {
-                            out.push(
-                                char::from_u32(first as u32)
-                                    .ok_or_else(|| "invalid unicode escape".to_owned())?,
-                            );
-                        }
-                    }
-                    Some(other) => return Err(format!("invalid escape '\\{other}'")),
-                    None => return Err("unterminated escape".to_owned()),
-                },
-                c if (c as u32) < 0x20 => {
-                    return Err("unescaped control character in string".to_owned());
-                }
-                c => out.push(c),
+    fn visit_map<A: MapAccess<'de>>(self, mut entries: A) -> Result<Self::Value, A::Error> {
+        let mut map = BTreeMap::new();
+        while let Some(key) = entries.next_key::<String>()? {
+            if map.contains_key(&key) {
+                return Err(A::Error::custom(format!("duplicate key {key:?}")));
             }
+            map.insert(key, entries.next_value::<String>()?);
         }
-        Err("unterminated string".to_owned())
+        Ok(map)
     }
 }
 
-fn parse_json_object(input: &str) -> Result<BTreeMap<String, String>, String> {
-    let mut parser = JsonParser::new(input);
-    let mut map = BTreeMap::new();
-    parser.skip_ws();
-    parser.expect('{')?;
-    parser.skip_ws();
-    if parser.peek() == Some('}') {
-        parser.next_char();
-        parser.skip_ws();
-        if !parser.rest().is_empty() {
-            return Err("unexpected trailing data".to_owned());
-        }
-        return Ok(map);
-    }
-    loop {
-        parser.skip_ws();
-        let key = parser.parse_string()?;
-        parser.skip_ws();
-        parser.expect(':')?;
-        parser.skip_ws();
-        let value = parser.parse_string()?;
-        if map.insert(key.clone(), value).is_some() {
-            return Err(format!("duplicate key '{key}'"));
-        }
-        parser.skip_ws();
-        match parser.next_char() {
-            Some(',') => continue,
-            Some('}') => break,
-            Some(ch) => return Err(format!("expected ',' or '}}' got '{ch}'")),
-            None => return Err("unterminated object".to_owned()),
-        }
-    }
-    parser.skip_ws();
-    if !parser.rest().is_empty() {
-        return Err("unexpected trailing data".to_owned());
-    }
+fn parse_json_object(input: &str) -> serde_json::Result<BTreeMap<String, String>> {
+    let mut json = serde_json::Deserializer::from_str(input.trim_start_matches('\u{feff}'));
+    let map = serde::Deserializer::deserialize_map(&mut json, Translations)?;
+    json.end()?;
     Ok(map)
 }

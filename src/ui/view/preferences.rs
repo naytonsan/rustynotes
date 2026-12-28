@@ -32,8 +32,6 @@ enum Change {
     HideAllExtensions,
     Language(&'static str),
     Theme(Theme),
-    FontFamily(&'static str),
-    FontScale(u16),
     Transparency,
     Extension(&'static str),
     Folder,
@@ -258,8 +256,6 @@ impl Preferences {
             }
             Change::Language(code) => prefs.draft.language = code.to_owned(),
             Change::Theme(t) => prefs.draft.theme = t,
-            Change::FontFamily(f) => prefs.draft.font_family = f.to_owned(),
-            Change::FontScale(s) => prefs.draft.font_scale = s,
             Change::Transparency => prefs.draft.mica = !prefs.draft.mica,
             Change::Extension(ext) => prefs.draft.default_extension = ext.into(),
             Change::Startup => prefs.draft.startup = !prefs.draft.startup,
@@ -382,11 +378,7 @@ impl Preferences {
                         let lang_changed = editor.settings.language != draft.language;
                         editor.settings = draft.clone();
                         if lang_changed {
-                            i18n::apply(
-                                &editor.settings.language,
-                                editor.look.language.as_deref(),
-                                editor.launch_lang.as_deref(),
-                            );
+                            editor.refresh_language(cx);
                         }
                         if appearance {
                             editor.apply_material(window, cx);
@@ -423,7 +415,11 @@ impl Render for Preferences {
             self.caption = title.to_owned();
         }
         let p = Palette::new(editor, w);
-        let font = editor.settings.ui_font(editor.look.font.as_deref());
+        let font = editor
+            .look
+            .font
+            .clone()
+            .unwrap_or_else(|| "Segoe UI".into());
         let base = Hsla { a: 1., ..p.bg };
         let rail = Hsla { a: 1., ..p.rail };
         let line = p.text.opacity(0.08);
@@ -875,95 +871,6 @@ impl Render for Preferences {
                         }),
                     )))
                 })
-                .child(group(i18n::t(Key::PrefsGroupText)))
-                .child(
-                    card()
-                        .child(
-                            div()
-                                .flex()
-                                .items_center()
-                                .gap(px(9.))
-                                .min_h(px(48.))
-                                .py(px(6.))
-                                .child(div().flex_shrink_0().child(i18n::t(Key::PrefsFont)))
-                                .child(
-                                    div()
-                                        .flex()
-                                        .flex_1()
-                                        .justify_end()
-                                        .flex_wrap()
-                                        .gap(px(5.))
-                                        .children(
-                                            [
-                                                ("font-auto", "", i18n::t(Key::PrefsAuto)),
-                                                ("font-segoe", "Segoe UI", "Segoe UI"),
-                                                ("font-cascadia", "Cascadia Mono", "Cascadia Mono"),
-                                                ("font-consolas", "Consolas", "Consolas"),
-                                                ("font-georgia", "Georgia", "Georgia"),
-                                            ]
-                                            .into_iter()
-                                            .map(
-                                                |(id, val, label)| {
-                                                    button(
-                                                        id,
-                                                        Change::FontFamily(val),
-                                                        draft.font_family.eq_ignore_ascii_case(val),
-                                                    )
-                                                    .child(label)
-                                                },
-                                            ),
-                                        ),
-                                ),
-                        )
-                        .child(divider())
-                        .child(
-                            row(i18n::t(Key::PrefsTextSize))
-                                .child(
-                                    button(
-                                        "scale-auto",
-                                        Change::FontScale(0),
-                                        draft.font_scale == 0,
-                                    )
-                                    .child(i18n::t(Key::PrefsAuto)),
-                                )
-                                .child(
-                                    button(
-                                        "scale-down",
-                                        Change::FontScale(if draft.font_scale == 0 {
-                                            90
-                                        } else {
-                                            draft.font_scale.saturating_sub(10).max(80)
-                                        }),
-                                        false,
-                                    )
-                                    .child("−"),
-                                )
-                                .child(
-                                    div()
-                                        .w(px(44.))
-                                        .flex()
-                                        .justify_center()
-                                        .text_color(p.muted)
-                                        .child(if draft.font_scale == 0 {
-                                            i18n::t(Key::PrefsAuto).to_owned()
-                                        } else {
-                                            format!("{}%", draft.font_scale)
-                                        }),
-                                )
-                                .child(
-                                    button(
-                                        "scale-up",
-                                        Change::FontScale(if draft.font_scale == 0 {
-                                            110
-                                        } else {
-                                            (draft.font_scale + 10).min(150)
-                                        }),
-                                        false,
-                                    )
-                                    .child("+"),
-                                ),
-                        ),
-                )
                 .child(group(i18n::t(Key::PrefsGroupWindow)))
                 .child(
                     card().child(row(i18n::t(Key::PrefsTransparency)).child(toggle(

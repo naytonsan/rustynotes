@@ -28,8 +28,6 @@ enum Menu {
     All,
     Blocks,
     Headings,
-    Lists,
-    Edit,
     Table,
 }
 #[derive(PartialEq, Clone, Copy)]
@@ -37,8 +35,6 @@ enum Mode {
     Convert(Cmd),
     Discard,
     Find,
-    Replace,
-    GoToLine,
     Write,
     Search,
     Palette,
@@ -68,35 +64,15 @@ enum Cmd {
     Check,
     Heading(usize),
     Headings,
-    Lists,
-    NumberedList,
-    Indent,
-    Outdent,
-    ClearFormatting,
     TableMenu,
     Grid(TableAction),
     Bullet,
     Bold,
     Italic,
-    Strike,
     Code,
     Link,
     Table,
     Preview,
-    Replace,
-    GoToLine,
-    TimeDate,
-    Undo,
-    Cut,
-    Copy,
-    Paste,
-    DeleteSelection,
-    FindNext,
-    FindPrev,
-    SelectAll,
-    EditMenu,
-    Minimize,
-    Maximize,
     Settings,
     Folder,
     Reload,
@@ -111,10 +87,8 @@ impl Cmd {
             Cmd::Check => body.checklist(),
             Cmd::Heading(level) => body.heading(level),
             Cmd::Bullet => body.prefix("- "),
-            Cmd::NumberedList => body.numbered_list(),
             Cmd::Bold => body.wrap("**"),
             Cmd::Italic => body.wrap("*"),
-            Cmd::Strike => body.wrap("~~"),
             Cmd::Code => body.wrap("```"),
             Cmd::Link => body.link(),
             Cmd::Table => body.table(),
@@ -122,6 +96,7 @@ impl Cmd {
         }
     }
 }
+// Keep the English shortcut identifiers stable across language changes.
 const COMMANDS: &[(Cmd, &str, Key, &str)] = &[
     (Cmd::New, "New note", Key::CmdNew, "Ctrl+N"),
     (
@@ -135,23 +110,6 @@ const COMMANDS: &[(Cmd, &str, Key, &str)] = &[
     (Cmd::SaveAs, "Save as…", Key::CmdSaveAs, "Ctrl+Shift+S"),
     (Cmd::Discard, "Discard draft…", Key::CmdDiscard, ""),
     (Cmd::Find, "Find in document", Key::CmdFind, "Ctrl+F"),
-    (Cmd::FindNext, "Find next", Key::CmdFindNext, ""),
-    (Cmd::FindPrev, "Find previous", Key::CmdFindPrev, ""),
-    (Cmd::Replace, "Replace", Key::CmdReplace, "Ctrl+H"),
-    (Cmd::GoToLine, "Go to line", Key::CmdGoToLine, "Ctrl+G"),
-    (Cmd::TimeDate, "Time/Date", Key::CmdTimeDate, "F5"),
-    (Cmd::Undo, "Undo", Key::CmdUndo, ""),
-    (Cmd::Cut, "Cut", Key::CmdCut, ""),
-    (Cmd::Copy, "Copy", Key::CmdCopy, ""),
-    (Cmd::Paste, "Paste", Key::CmdPaste, ""),
-    (Cmd::DeleteSelection, "Delete", Key::CmdDeleteSelection, ""),
-    (Cmd::SelectAll, "Select all", Key::CmdSelectAll, ""),
-    (
-        Cmd::ClearFormatting,
-        "Clear formatting",
-        Key::CmdClearFormatting,
-        "",
-    ),
     (Cmd::Close, "Close file", Key::CmdClose, "Ctrl+W"),
     (Cmd::Search, "Find a note", Key::CmdSearch, "Ctrl+P"),
     (Cmd::Rename, "Rename note", Key::CmdRename, "F2"),
@@ -182,17 +140,8 @@ const COMMANDS: &[(Cmd, &str, Key, &str)] = &[
         Key::CmdBullet,
         "Ctrl+Shift+L",
     ),
-    (
-        Cmd::NumberedList,
-        "Toggle numbered list",
-        Key::CmdNumberedList,
-        "Ctrl+Shift+O",
-    ),
-    (Cmd::Indent, "Increase indent", Key::CmdIndent, ""),
-    (Cmd::Outdent, "Decrease indent", Key::CmdOutdent, ""),
     (Cmd::Bold, "Bold", Key::CmdBold, "Ctrl+B"),
     (Cmd::Italic, "Italic", Key::CmdItalic, "Ctrl+I"),
-    (Cmd::Strike, "Strikethrough", Key::CmdStrike, "Ctrl+Shift+X"),
     (Cmd::Code, "Code block", Key::CmdCode, "Ctrl+Shift+C"),
     (Cmd::Link, "Insert link", Key::CmdLink, "Ctrl+L"),
     (Cmd::Table, "Insert table", Key::CmdTable, "Ctrl+Shift+T"),
@@ -339,8 +288,6 @@ pub struct Notes {
     find_query: String,
     body: Buffer,
     field: Buffer,
-    replace_field: Buffer,
-    replace_focus_with: bool,
     mode: Mode,
     menu: Menu,
     menu_anchor: (Point<Pixels>, Pixels),
@@ -404,7 +351,7 @@ impl Notes {
             settings,
             session,
             theme,
-            launch_lang: launch.lang.clone(),
+            launch_lang: None,
             look,
             look_watch: None,
             glass: None,
@@ -418,8 +365,6 @@ impl Notes {
             find_query: String::new(),
             body: Buffer::default(),
             field: Buffer::default(),
-            replace_field: Buffer::default(),
-            replace_focus_with: false,
             mode: Mode::Write,
             menu: Menu::All,
             menu_anchor: (point(px(18.), px(56.)), px(28.)),
@@ -540,6 +485,18 @@ impl Notes {
             cx,
         );
     }
+    fn refresh_language(&mut self, cx: &mut Context<Self>) {
+        i18n::apply(
+            &self.settings.language,
+            self.look.language.as_deref(),
+            self.launch_lang.as_deref(),
+        );
+        if self.mode == Mode::Palette {
+            self.filter();
+        }
+        cx.defer(view::refresh_preferences);
+        cx.notify();
+    }
     fn launch(&mut self, mut l: Launch, initial: bool, w: &mut Window, cx: &mut Context<Self>) {
         if self.busy == Busy::Stopping {
             return;
@@ -555,12 +512,9 @@ impl Notes {
         }
         if l.lang.is_some() {
             self.launch_lang = l.lang.take();
-            i18n::apply(
-                &self.settings.language,
-                self.look.language.as_deref(),
-                self.launch_lang.as_deref(),
-            );
-            cx.defer(view::refresh_preferences);
+            if !initial {
+                self.refresh_language(cx);
+            }
         }
         if let Some(path) = l.look_path {
             self.follow_look(path, w, cx);
@@ -1130,7 +1084,6 @@ impl Notes {
         self.mode = m;
         self.field = Buffer::new(value);
         self.field.select(0..value.len());
-        self.replace_focus_with = false;
         self.layout = None;
         self.dragging = false;
         self.cursor = 0;
@@ -1160,36 +1113,14 @@ impl Notes {
                     .filter(|(_, (cmd, _, _, _))| match self.menu {
                         Menu::All => true,
                         Menu::Headings => matches!(cmd, Cmd::Heading(_)),
-                        Menu::Lists => matches!(
-                            cmd,
-                            Cmd::Bullet | Cmd::NumberedList | Cmd::Indent | Cmd::Outdent
-                        ),
-                        Menu::Edit => matches!(
-                            cmd,
-                            Cmd::Undo
-                                | Cmd::Cut
-                                | Cmd::Copy
-                                | Cmd::Paste
-                                | Cmd::DeleteSelection
-                                | Cmd::ClearFormatting
-                                | Cmd::Find
-                                | Cmd::FindNext
-                                | Cmd::FindPrev
-                                | Cmd::Replace
-                                | Cmd::GoToLine
-                                | Cmd::SelectAll
-                                | Cmd::TimeDate
-                        ),
                         Menu::Table => matches!(cmd, Cmd::Grid(_)),
                         Menu::Blocks => matches!(
                             cmd,
                             Cmd::Heading(_)
                                 | Cmd::Bullet
-                                | Cmd::NumberedList
                                 | Cmd::Check
                                 | Cmd::Bold
                                 | Cmd::Italic
-                                | Cmd::Strike
                                 | Cmd::Code
                                 | Cmd::Link
                                 | Cmd::Table
@@ -1207,35 +1138,10 @@ impl Notes {
                     hits.sort_by_key(|&(_, i)| match COMMANDS[i].0 {
                         Cmd::Heading(n) => n,
                         Cmd::Bullet => 7,
-                        Cmd::NumberedList => 8,
-                        Cmd::Check => 9,
-                        Cmd::Table => 10,
-                        Cmd::Code => 11,
-                        Cmd::Strike => 12,
-                        _ => 13,
-                    });
-                } else if self.menu == Menu::Lists && q.is_empty() {
-                    hits.sort_by_key(|&(_, i)| match COMMANDS[i].0 {
-                        Cmd::Bullet => 0,
-                        Cmd::NumberedList => 1,
-                        Cmd::Indent => 2,
-                        _ => 3,
-                    });
-                } else if self.menu == Menu::Edit && q.is_empty() {
-                    hits.sort_by_key(|&(_, i)| match COMMANDS[i].0 {
-                        Cmd::Undo => 0,
-                        Cmd::Cut => 1,
-                        Cmd::Copy => 2,
-                        Cmd::Paste => 3,
-                        Cmd::DeleteSelection => 4,
-                        Cmd::ClearFormatting => 5,
-                        Cmd::Find => 6,
-                        Cmd::FindNext => 7,
-                        Cmd::FindPrev => 8,
-                        Cmd::Replace => 9,
-                        Cmd::GoToLine => 10,
-                        Cmd::SelectAll => 11,
-                        _ => 12,
+                        Cmd::Check => 8,
+                        Cmd::Table => 9,
+                        Cmd::Code => 10,
+                        _ => 11,
                     });
                 }
                 hits.into_iter().map(|(_, i)| i).collect()
@@ -1272,100 +1178,6 @@ impl Notes {
                 };
                 self.mode(Mode::Find, &query)
             }
-            Cmd::FindNext => self.find(false),
-            Cmd::FindPrev => self.find(true),
-            Cmd::Replace => {
-                self.edit_view();
-                let selected = &self.body.text[self.body.selection()];
-                let query = if selected.is_empty() || selected.contains('\n') {
-                    self.find_query.clone()
-                } else {
-                    selected.to_owned()
-                };
-                self.replace_field = Buffer::default();
-                self.mode(Mode::Replace, &query);
-            }
-            Cmd::GoToLine => {
-                self.edit_view();
-                let line = self.body.current_line_number().to_string();
-                self.mode(Mode::GoToLine, &line);
-            }
-            Cmd::TimeDate => {
-                if !self.locked() && self.preview.is_none() {
-                    let pt_br = i18n::current_code().eq_ignore_ascii_case("pt-BR");
-                    self.body.insert(&windows::local_time_string(pt_br));
-                    self.changed(cx);
-                    self.reveal = true;
-                }
-            }
-            Cmd::Undo => {
-                if !self.locked() && self.preview.is_none() {
-                    self.body.undo(false);
-                    self.changed(cx);
-                    self.reveal = true;
-                }
-            }
-            Cmd::Cut | Cmd::Copy => {
-                let r = self.body.selection();
-                if !r.is_empty() {
-                    cx.write_to_clipboard(ClipboardItem::new_string(self.body.text[r].into()));
-                    if c == Cmd::Cut && !self.locked() && self.preview.is_none() {
-                        self.body.insert("");
-                        self.changed(cx);
-                        self.reveal = true;
-                    }
-                }
-            }
-            Cmd::Paste => {
-                if !self.locked()
-                    && self.preview.is_none()
-                    && let Some(text) = cx.read_from_clipboard().and_then(|item| item.text())
-                {
-                    self.body.insert(&text);
-                    self.changed(cx);
-                    self.reveal = true;
-                }
-            }
-            Cmd::DeleteSelection => {
-                if !self.locked() && self.preview.is_none() && !self.body.selection().is_empty() {
-                    self.body.insert("");
-                    self.changed(cx);
-                    self.reveal = true;
-                }
-            }
-            Cmd::SelectAll => {
-                if let Some(preview) = &mut self.preview {
-                    preview.select_all();
-                } else {
-                    let len = self.body.text.len();
-                    self.body.select(0..len);
-                }
-            }
-            Cmd::Indent => {
-                if !self.locked() && self.preview.is_none() {
-                    let spaces =
-                        self.markdown() && self.settings.editor_options().indent_with_spaces;
-                    self.body.indent(spaces);
-                    self.changed(cx);
-                    self.reveal = true;
-                }
-            }
-            Cmd::Outdent => {
-                if !self.locked() && self.preview.is_none() {
-                    self.body.outdent();
-                    self.changed(cx);
-                    self.reveal = true;
-                }
-            }
-            Cmd::ClearFormatting => {
-                if !self.locked() && self.preview.is_none() {
-                    self.body.clear_formatting();
-                    self.changed(cx);
-                    self.reveal = true;
-                }
-            }
-            Cmd::Minimize => self.native.minimize(),
-            Cmd::Maximize => self.native.toggle_maximize(),
             Cmd::New => self.queue(Action::Create(String::new()), cx),
             Cmd::Reload => self.queue(Action::Reload, cx),
             Cmd::Search => {
@@ -1376,8 +1188,6 @@ impl Notes {
             }
             Cmd::Palette => self.open_menu(Menu::All),
             Cmd::Headings => self.open_menu(Menu::Headings),
-            Cmd::Lists => self.open_menu(Menu::Lists),
-            Cmd::EditMenu => self.open_menu(Menu::Edit),
             Cmd::TableMenu => self.open_menu(Menu::Table),
             Cmd::Grid(action) => {
                 if !self.locked() {
@@ -1442,10 +1252,8 @@ impl Notes {
             Cmd::Check
             | Cmd::Heading(_)
             | Cmd::Bullet
-            | Cmd::NumberedList
             | Cmd::Bold
             | Cmd::Italic
-            | Cmd::Strike
             | Cmd::Code
             | Cmd::Link
             | Cmd::Table => {
@@ -1492,18 +1300,6 @@ impl Notes {
                 self.pump(cx);
             }
             Mode::Find => self.find(false),
-            Mode::Replace => self.replace_one(cx),
-            Mode::GoToLine => {
-                if let Ok(line) = self.field.text.trim().parse::<usize>()
-                    && line >= 1
-                {
-                    self.mode(Mode::Write, "");
-                    self.body.go_to_line(line);
-                    self.reveal = true;
-                } else {
-                    self.error = Some(i18n::t(Key::ErrInvalidLineNumber).to_owned());
-                }
-            }
             Mode::Rename => {
                 let title = self.field.text.trim().to_owned();
                 if let Err(e) = store::validate(&title) {

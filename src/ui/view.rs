@@ -145,28 +145,6 @@ fn icon(name: &str) -> Svg {
         "keyboard" => {
             "M3 5H21V19H3ZM6 9H7M10 9H11M14 9H15M18 9H18.1M6 12H7M10 12H11M14 12H15M18 12H18.1M8 15H16"
         }
-        "strike" => {
-            "M6 12H18M16 7C16 5.3 14.2 4 12 4C9.8 4 8 5.2 8 7C8 8.8 9.6 9.6 12 10.2M16 17C16 18.8 14.2 20 12 20C9.8 20 8 18.8 8 17"
-        }
-        "numbered-list" => {
-            "M4 6H5V9M4 9H6M4 13.5C4 12.7 4.7 12 5.5 12C6.3 12 7 12.6 7 13.3C7 14 6.5 14.5 4 16.5H7M4 19.5H7M10 7H20M10 14H20M10 20H20"
-        }
-        "indent" => "M4 6H20M10 12H20M10 18H20M4 9L7 12L4 15",
-        "outdent" => "M4 6H20M10 12H20M10 18H20M7 9L4 12L7 15",
-        "clear-format" => "M5 5H17M11 5L7 19M13 13L19 19M19 13L13 19",
-        "edit" => "M4 20H20M14 4L20 10L10 20H4V14Z",
-        "minimize" => "M6 12H18",
-        "maximize" => "M6 6H18V18H6Z",
-        "restore" => "M8 6H18V16M6 9H15V18H6Z",
-        "undo" => "M4 9H14A5 5 0 0 1 14 19H10M4 9L8 5M4 9L8 13",
-        "cut" => {
-            "M6 6L18 18M6 18L18 6M7 7A2.5 2.5 0 1 1 3.5 3.5A2.5 2.5 0 1 1 7 7M7 17A2.5 2.5 0 1 1 3.5 20.5A2.5 2.5 0 1 1 7 17"
-        }
-        "copy" => "M9 9H19V20H9ZM5 15V4H15",
-        "paste" => "M9 4H15V7H9ZM6 6H9M15 6H18V20H6Z",
-        "replace" => "M4 8H17L14 5M20 16H7L10 19",
-        "goto" => "M5 12H19M13 6L19 12L13 18",
-        "clock" => "M12 3A9 9 0 1 0 12 21A9 9 0 1 0 12 3M12 7V12L15.5 14",
         _ => "M6 3H18Q20 3 20 5V15L14 21H6Q4 21 4 19V5Q4 3 6 3ZM14 21V15H20M8 8H16M8 12H13",
     };
     let width = match name {
@@ -207,16 +185,6 @@ fn styled(
             }
             Kind::Strong => h.font_weight = Some(FontWeight::BOLD),
             Kind::Emphasis => h.font_style = Some(FontStyle::Italic),
-            Kind::StrongEmphasis => {
-                h.font_weight = Some(FontWeight::BOLD);
-                h.font_style = Some(FontStyle::Italic);
-            }
-            Kind::Strike => {
-                h.strikethrough = Some(StrikethroughStyle {
-                    thickness: px(1.),
-                    color: Some(p.muted),
-                });
-            }
             Kind::Code => {
                 h.background_color = Some(p.hover);
                 fonts.push((r.clone(), SharedString::from("Cascadia Mono")));
@@ -306,11 +274,6 @@ fn action_hint(
     let keys = SharedString::from(cmd.key(settings).to_owned());
     let label = match cmd {
         Cmd::Headings => i18n::t(Key::HintHeadings),
-        Cmd::Lists => i18n::t(Key::HintLists),
-        Cmd::EditMenu => i18n::t(Key::HintEditMenu),
-        Cmd::Minimize => i18n::t(Key::HintMinimize),
-        Cmd::Maximize if active => i18n::t(Key::HintRestore),
-        Cmd::Maximize => i18n::t(Key::HintMaximize),
         Cmd::TableMenu => i18n::t(Key::HintTableOptions),
         Cmd::Pin if active => i18n::t(Key::HintUnpinWindow),
         Cmd::Pin => i18n::t(Key::HintKeepOnTop),
@@ -357,10 +320,7 @@ impl Notes {
             .cursor_pointer()
             .child(icon(id).text_color(if active { p.accent } else { p.muted }))
             .on_click(cx.listener(move |s, _, w, cx| {
-                if matches!(
-                    cmd,
-                    Cmd::Headings | Cmd::Lists | Cmd::EditMenu | Cmd::TableMenu
-                ) {
+                if matches!(cmd, Cmd::Headings | Cmd::TableMenu) {
                     let at = w.mouse_position();
                     s.menu_anchor = (point(at.x - px(12.), at.y - px(14.)), px(28.));
                 }
@@ -431,10 +391,7 @@ impl Notes {
         let task = ["- [ ] ", "- [x] ", "- [X] "]
             .iter()
             .any(|m| line.trim_start().starts_with(m));
-        let stars = self.body.star_wrap();
-        let bold = stars >= 2;
-        let italic = stars % 2 == 1;
-        let strike = wrapped("~~", "~~");
+        let bold = wrapped("**", "**");
         let mut bar = div()
             .flex()
             .items_center()
@@ -446,13 +403,16 @@ impl Notes {
             .gap(px(2.));
         for (id, cmd, active) in [
             ("heading", Cmd::Headings, line.starts_with('#')),
-            ("bullet", Cmd::Lists, line.starts_with("- ") && !task),
-            ("checklist", Cmd::Check, task),
             ("bold", Cmd::Bold, bold),
-            ("italic", Cmd::Italic, italic),
-            ("strike", Cmd::Strike, strike),
-            ("link", Cmd::Link, false),
+            (
+                "italic",
+                Cmd::Italic,
+                wrapped("*", "*") && (!bold || wrapped("***", "***")),
+            ),
+            ("bullet", Cmd::Bullet, line.starts_with("- ") && !task),
+            ("checklist", Cmd::Check, task),
             ("code", Cmd::Code, wrapped("```\n", "\n```")),
+            ("link", Cmd::Link, false),
             (
                 "table",
                 if self.markdown() && !self.can_run(Cmd::Table) {
@@ -462,12 +422,11 @@ impl Notes {
                 },
                 false,
             ),
-            ("clear-format", Cmd::ClearFormatting, false),
         ] {
             if !self.can_run(cmd) {
                 continue;
             }
-            if matches!(cmd, Cmd::Bold | Cmd::Code) {
+            if matches!(cmd, Cmd::Bullet | Cmd::Code) {
                 bar = bar.child(
                     div()
                         .mx(px(3.))
@@ -500,7 +459,6 @@ impl Notes {
             .child(self.button("sidebar", Cmd::Sidebar, self.session.sidebar, p, cx))
             .child(self.button("new", Cmd::New, false, p, cx))
             .child(self.button("open", Cmd::OpenFile, false, p, cx))
-            .child(self.button("edit", Cmd::EditMenu, false, p, cx))
             .child(self.button("preferences", Cmd::Settings, false, p, cx))
             .child(
                 div()
@@ -536,29 +494,11 @@ impl Notes {
             )
             .child(self.button("pin", Cmd::Pin, self.session.pinned, p, cx))
             .child(self.button("menu", Cmd::Palette, false, p, cx))
-            .child(self.button("minimize", Cmd::Minimize, false, p, cx))
-            .child(self.button(
-                if self.native.is_maximized() {
-                    "restore"
-                } else {
-                    "maximize"
-                },
-                Cmd::Maximize,
-                self.native.is_maximized(),
-                p,
-                cx,
-            ))
             .child(self.button("close", Cmd::Hide, false, p, cx))
     }
     fn editor(&mut self, body: bool, p: Palette, w: &Window, cx: &Context<Self>) -> Div {
         let active = if body { self.mode == Mode::Write } else { true };
-        let b = if body {
-            &self.body
-        } else if self.mode == Mode::Replace && self.replace_focus_with {
-            &self.replace_field
-        } else {
-            &self.field
-        };
+        let b = if body { &self.body } else { &self.field };
         let placeholder = if body {
             i18n::t(Key::PlaceholderStartWriting)
         } else {
@@ -566,14 +506,9 @@ impl Notes {
                 Mode::Search => Key::PlaceholderSearchNotes,
                 Mode::Rename => Key::PlaceholderFilename,
                 Mode::Find => Key::PlaceholderFindText,
-                Mode::Replace if self.replace_focus_with => Key::PlaceholderReplaceWith,
-                Mode::Replace => Key::PlaceholderFindText,
-                Mode::GoToLine => Key::PlaceholderLineNumber,
                 Mode::Palette => match self.menu {
                     Menu::Blocks => Key::PlaceholderInsertBlock,
                     Menu::Headings => Key::PlaceholderHeadingLevel,
-                    Menu::Lists => Key::PlaceholderListAction,
-                    Menu::Edit => Key::PlaceholderEditAction,
                     Menu::Table => Key::PlaceholderTableOptions,
                     Menu::All => Key::PlaceholderTypeCommand,
                 },
@@ -612,11 +547,11 @@ impl Notes {
                 p.text
             })
             .when(body, |d| {
-                d.text_size(px(16. * self.settings.ui_scale(self.look.scale)))
-                    .line_height(px(26. * self.settings.ui_scale(self.look.scale)))
+                d.text_size(px(16. * self.look.scale))
+                    .line_height(px(26. * self.look.scale))
             })
             .when(!body, |d| {
-                d.text_size(px(14. * self.settings.ui_scale(self.look.scale)))
+                d.text_size(px(14. * self.look.scale))
                     .line_height(px(24.))
                     .whitespace_nowrap()
                     .overflow_hidden()
@@ -905,8 +840,6 @@ impl Notes {
                         icon(match self.menu {
                             Menu::Blocks => "slash",
                             Menu::Headings => "heading",
-                            Menu::Lists => "bullet",
-                            Menu::Edit => "edit",
                             Menu::Table => "table",
                             Menu::All => "search",
                         })
@@ -970,104 +903,23 @@ impl Notes {
             let convert = matches!(self.mode, Mode::Convert(_));
             let discard = self.mode == Mode::Discard;
             let find = self.mode == Mode::Find;
-            let replace = self.mode == Mode::Replace;
-            let goto = self.mode == Mode::GoToLine;
             card = card.p(px(18.)).gap(px(14.)).child(
                 div()
                     .font_weight(FontWeight::SEMIBOLD)
-                    .text_size(px(16. * self.settings.ui_scale(self.look.scale)))
+                    .text_size(px(16. * self.look.scale))
                     .child(if convert {
                         i18n::t(Key::DialogConvertTitle)
                     } else if discard {
                         i18n::t(Key::DialogDiscardTitle)
                     } else if find {
                         i18n::t(Key::DialogFindTitle)
-                    } else if replace {
-                        i18n::t(Key::DialogReplaceTitle)
-                    } else if goto {
-                        i18n::t(Key::DialogGotoTitle)
                     } else if delete {
                         i18n::t(Key::DialogDeleteTitle)
                     } else {
                         i18n::t(Key::DialogRenameTitle)
                     }),
             );
-            if replace {
-                let find_box = if !self.replace_focus_with {
-                    div()
-                        .id("replace-find")
-                        .p(px(9.))
-                        .rounded(px(8.))
-                        .bg(p.hover)
-                        .border_1()
-                        .border_color(p.accent.opacity(0.6))
-                        .child(self.editor(false, p, w, cx))
-                } else {
-                    let preview = if self.field.text.is_empty() {
-                        i18n::t(Key::PlaceholderFindText).to_owned()
-                    } else {
-                        self.field.text.clone()
-                    };
-                    div()
-                        .id("replace-find")
-                        .p(px(9.))
-                        .rounded(px(8.))
-                        .bg(p.hover)
-                        .cursor_text()
-                        .text_size(px(14. * self.settings.ui_scale(self.look.scale)))
-                        .text_color(if self.field.text.is_empty() {
-                            p.muted.opacity(0.75)
-                        } else {
-                            p.text
-                        })
-                        .child(preview)
-                        .on_click(cx.listener(|s, _, _, cx| {
-                            s.replace_focus_with = false;
-                            cx.notify();
-                        }))
-                };
-                let with_box = if self.replace_focus_with {
-                    div()
-                        .id("replace-with")
-                        .p(px(9.))
-                        .rounded(px(8.))
-                        .bg(p.hover)
-                        .border_1()
-                        .border_color(p.accent.opacity(0.6))
-                        .child(self.editor(false, p, w, cx))
-                } else {
-                    let preview = if self.replace_field.text.is_empty() {
-                        i18n::t(Key::PlaceholderReplaceWith).to_owned()
-                    } else {
-                        self.replace_field.text.clone()
-                    };
-                    div()
-                        .id("replace-with")
-                        .p(px(9.))
-                        .rounded(px(8.))
-                        .bg(p.hover)
-                        .cursor_text()
-                        .text_size(px(14. * self.settings.ui_scale(self.look.scale)))
-                        .text_color(if self.replace_field.text.is_empty() {
-                            p.muted.opacity(0.75)
-                        } else {
-                            p.text
-                        })
-                        .child(preview)
-                        .on_click(cx.listener(|s, _, _, cx| {
-                            s.replace_focus_with = true;
-                            cx.notify();
-                        }))
-                };
-                card = card.child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .gap(px(8.))
-                        .child(find_box)
-                        .child(with_box),
-                );
-            } else if convert {
+            if convert {
                 let message = match self.current() {
                     Some(n) if n.suggested.is_some() => i18n::t(Key::DialogConvertDraft).to_owned(),
                     Some(n) if n.external => {
@@ -1123,22 +975,6 @@ impl Notes {
                                 cx.notify()
                             })),
                     )
-                    .when(replace, |d| {
-                        d.child(
-                            div()
-                                .id("replace-all")
-                                .rounded(px(8.))
-                                .bg(p.hover)
-                                .px(px(12.))
-                                .py(px(7.))
-                                .cursor_pointer()
-                                .child(i18n::t(Key::DialogReplaceAll))
-                                .on_click(cx.listener(|s, _, _, cx| {
-                                    s.replace_all(cx);
-                                    cx.notify();
-                                })),
-                        )
-                    })
                     .child(
                         div()
                             .id("accept")
@@ -1161,10 +997,6 @@ impl Notes {
                                 i18n::t(Key::DialogDiscard)
                             } else if find {
                                 i18n::t(Key::DialogFindNext)
-                            } else if replace {
-                                i18n::t(Key::DialogReplaceOne)
-                            } else if goto {
-                                i18n::t(Key::DialogGo)
                             } else {
                                 i18n::t(Key::DialogSave)
                             })
@@ -1229,8 +1061,8 @@ impl Render for Notes {
             .flex_col()
             .overflow_hidden()
             .bg(p.bg)
-            .font_family(self.settings.ui_font(self.look.font.as_deref()))
-            .text_size(px(13. * self.settings.ui_scale(self.look.scale)))
+            .font_family(self.look.font.clone().unwrap_or_else(|| "Segoe UI".into()))
+            .text_size(px(13. * self.look.scale))
             .text_color(p.text)
             .track_focus(&self.focus)
             .on_drop(cx.listener(|s, paths: &ExternalPaths, _, cx| s.open_paths(paths.paths(), cx)))
@@ -1277,7 +1109,7 @@ impl Render for Notes {
             document = document.child(self.format_bar(p, editor_width < px(400.), cx));
         }
         let editor = if let Some(preview) = &mut self.preview {
-            preview::render(preview, p, self.settings.ui_scale(self.look.scale), cx)
+            preview::render(preview, p, self.look.scale, cx)
         } else if self.view_mode == MarkdownView::Live && self.markdown() {
             self.live_editor(p, w, cx)
         } else {
@@ -1293,14 +1125,6 @@ impl Render for Notes {
                 .py(px(12.))
                 .cursor_text()
                 .child(write)
-                .on_mouse_down(
-                    MouseButton::Right,
-                    cx.listener(|s, e: &MouseDownEvent, _, cx| {
-                        s.menu_anchor = (e.position, px(0.));
-                        s.open_menu(Menu::Edit);
-                        cx.notify();
-                    }),
-                )
                 .on_mouse_down(
                     MouseButton::Left,
                     cx.listener(|s, e, w, cx| {
@@ -1406,8 +1230,6 @@ impl Render for Notes {
                 | Mode::Convert(_)
                 | Mode::Discard
                 | Mode::Find
-                | Mode::Replace
-                | Mode::GoToLine
         ) {
             root = root.child(self.dialog(p, w, cx))
         }

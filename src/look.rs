@@ -28,7 +28,7 @@ pub struct Look {
 #[serde(default)]
 struct Published {
     theme: Option<Theme>,
-    language: String,
+    language: Option<String>,
     font: String,
     accent: String,
     text_percent: Option<u16>,
@@ -105,7 +105,7 @@ impl Look {
         }
         Some(Self {
             theme: Some(theme),
-            language: (!p.language.trim().is_empty()).then_some(p.language),
+            language: p.language.filter(|s| !s.trim().is_empty()),
             accent: rgba(&p.accent).map(|c| c >> 8),
             backdrop: p.material,
             font: (!p.font.trim().is_empty()).then_some(p.font),
@@ -192,7 +192,11 @@ mod tests {
     fn incomplete_snapshot_does_not_replace_the_last_look() {
         assert!(Look::parse("{}").is_none());
         assert!(Look::parse("{").is_none());
-        let look = Look::parse(r#"{"theme":"light","glass":null,"material":"mica_alt"}"#).unwrap();
+        let look = Look::parse(
+            r#"{"theme":"light","glass":null,"language":null,"material":"mica_alt"}"#,
+        )
+        .unwrap();
+        assert_eq!(look.language, None);
         assert_eq!(
             look.background(Theme::Light, true),
             Background::MicaAltBackdrop
