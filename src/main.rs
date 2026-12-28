@@ -25,8 +25,12 @@ fn main() {
 }
 
 fn start() -> Result<(), String> {
-    i18n::apply("auto", None, None);
     let args: Vec<_> = std::env::args().skip(1).collect();
+    let language = args
+        .windows(2)
+        .find(|pair| pair[0] == "--lang")
+        .map(|pair| pair[1].as_str());
+    i18n::apply("auto", None, language);
     if args.iter().any(|a| a == "--help" || a == "-h") {
         windows::message(&i18n::fmt(
             i18n::Key::CliHelp,
@@ -35,7 +39,6 @@ fn start() -> Result<(), String> {
         return Ok(());
     }
     let mut launch = config::parse(args.clone())?;
-    i18n::apply("auto", None, launch.lang.as_deref());
     let home = config::home()?;
     let isolated = std::env::var_os("RUSTYNOTES_HOME").is_some();
     let marker = home.join(".startup");
